@@ -241,6 +241,7 @@ function startDictationRuntime() {
         : DEFAULT_WARM_HOLD_MS;
     },
     onAmplitude: (amplitude) => dictationController?.pushAmplitude(amplitude),
+    onDiagnostic: (line) => appLogger.note(line),
   });
   dictationController = createDictationController({
     recorder: recorderManager,

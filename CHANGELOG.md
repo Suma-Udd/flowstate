@@ -7,6 +7,10 @@ All notable changes to Flowstate. The format follows [Keep a Changelog](https://
 ### Changed
 - The Dictation screen no longer opens the microphone by itself. The level meter now runs only when you press Check microphone, and stops after 15 seconds, when you leave the screen or when the window is minimised. Bluetooth headsets keep their normal sound quality while the screen is open.
 
+### Fixed
+- When Windows refuses the microphone, Flowstate tries again with a freshly opened one while the keys are held, instead of losing the dictation at the first refusal.
+- The message now says whether Windows or Flowstate refused the microphone, and the log file records the exact reason.
+
 ## [0.1.0]
 
 First public release.
