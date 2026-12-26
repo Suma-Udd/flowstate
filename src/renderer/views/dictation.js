@@ -6,8 +6,8 @@
    tests/shell.test.js exercises directly. Issue #18's job is `mount()` — once
    the screen is up, it replaces the hotkey chord, the microphone list, the
    speech model card and the language chips with the real channels from #17,
-   starts a live microphone level meter (a new small capability this issue
-   adds: src/main/mic-preview.js), and wires the "test your setup" button to
+   runs the live microphone level meter (src/main/mic-preview.js) when asked
+   to and never on its own, and wires the "test your setup" button to
    src/main/test-run.js. The "Recent dictations" list tries the real history
    channel and only keeps the fixture rows if that channel is not there yet —
    #28 is what makes it answer.
@@ -31,6 +31,11 @@
      behaviour, not a per-user setting, so it is a constant here rather than a
      config field there is nothing to fetch. */
   var TAP_CANCEL_MS = 300;
+
+  /* The level meter needs the microphone open, and an open microphone drops a
+     Bluetooth headset to call quality. So it only runs on request, and stops
+     by itself after this long. */
+  var MIC_CHECK_MS = 15000;
 
   /* config.hotkey.chord stores uiohook's canonical code — src/main/hotkey.js's
      KEY_CODES has no "Win", only "Meta" — but the key cap should say what is
@@ -237,6 +242,8 @@
         + '</div>'
         + '<div class="meter-scale"><span>Silent</span><span>Speaking</span></div>'
         + '</div>'
+        + '<div><button type="button" class="btn" data-mic-check>' + icon('mic')
+        + '<span data-mic-check-label>Check microphone</span></button></div>'
         + '</div>'
         + '</section>'
 
@@ -369,6 +376,11 @@
       var levels = new Array(bars.length).fill(0);
       var peakEl = root.querySelector('[data-level-peak]');
 
+      var micCheckButton = root.querySelector('[data-mic-check]');
+      var micCheckLabel = root.querySelector('[data-mic-check-label]');
+      var micCheckTimer = null;
+      var checkingMic = false;
+
       function paintLevels() {
         var peak = 0;
         for (var index = 0; index < bars.length; index++) {
@@ -376,11 +388,12 @@
           if (level > peak) peak = level;
           bars[index].style.setProperty('--level', String(level));
         }
-        peakEl.textContent = 'Peak ' + Math.round(peak * 100) + '%';
+        peakEl.textContent = checkingMic ? 'Peak ' + Math.round(peak * 100) + '%' : 'Mic off';
       }
 
       var offLevel = bridge.micPreview && bridge.micPreview.onLevel
         ? bridge.micPreview.onLevel(guarded(function (level) {
+            if (!checkingMic) return;
             levels.shift();
             levels.push(level);
             paintLevels();
@@ -390,21 +403,54 @@
 
       var offMicError = bridge.micPreview && bridge.micPreview.onError
         ? bridge.micPreview.onError(guarded(function (message) {
+            stopMicCheck();
             micError.innerHTML = '<div class="notice is-danger">' + icon('alert')
               + '<p>' + esc(message) + '</p></div>';
           }))
         : null;
       on(offMicError);
 
-      function startPreview(deviceId) {
-        if (!bridge.micPreview || typeof bridge.micPreview.start !== 'function') return;
-        micError.innerHTML = '';
+      function paintMicCheck() {
+        micCheckLabel.textContent = checkingMic ? 'Stop' : 'Check microphone';
         levels.fill(0);
         paintLevels();
-        bridge.micPreview.start(deviceId).catch(function () {
-          /* onError already surfaces the reason through the push channel. */
-        });
       }
+
+      function startMicCheck(deviceId) {
+        if (!bridge.micPreview || typeof bridge.micPreview.start !== 'function') return;
+        micError.innerHTML = '';
+        checkingMic = true;
+        paintMicCheck();
+        clearTimeout(micCheckTimer);
+        micCheckTimer = setTimeout(stopMicCheck, MIC_CHECK_MS);
+        bridge.micPreview.start(deviceId).catch(guarded(function () {
+          /* onError already surfaces the reason through the push channel. */
+          stopMicCheck();
+        }));
+      }
+
+      function stopMicCheck() {
+        clearTimeout(micCheckTimer);
+        micCheckTimer = null;
+        if (!checkingMic) return;
+        checkingMic = false;
+        paintMicCheck();
+        bridge.micPreview.stop().catch(function () {});
+      }
+
+      paintMicCheck();
+      micCheckButton.addEventListener('click', guarded(function () {
+        if (checkingMic) stopMicCheck();
+        else startMicCheck(currentDeviceId);
+      }));
+
+      /* Minimised or covered: nobody is reading the meter, so let go. */
+      var doc = root.ownerDocument;
+      function onVisibilityChange() {
+        if (doc.hidden) stopMicCheck();
+      }
+      doc.addEventListener('visibilitychange', onVisibilityChange);
+      on(function () { doc.removeEventListener('visibilitychange', onVisibilityChange); });
 
       /* --- speech model card, live ------------------------------------------ */
 
@@ -478,7 +524,8 @@
 
       micSelect.addEventListener('change', guarded(function () {
         currentDeviceId = micSelect.value;
-        startPreview(currentDeviceId);
+        micError.innerHTML = '';
+        if (checkingMic) startMicCheck(currentDeviceId);
         if (bridge.config && typeof bridge.config.set === 'function') {
           bridge.config.set({ audio: { deviceId: currentDeviceId } }).catch(function () {
             /* Geometry-class settings are not worth interrupting the user
@@ -496,7 +543,6 @@
           currentDeviceId = config.audio.deviceId
             || (micSelect.options[0] && micSelect.options[0].value)
             || null;
-          startPreview(currentDeviceId);
         })).catch(function (error) {
           if (typeof console !== 'undefined' && console.error) console.error(error);
         });
@@ -507,7 +553,7 @@
             applyConfig(config);
             if (config.audio.deviceId !== currentDeviceId) {
               currentDeviceId = config.audio.deviceId;
-              startPreview(currentDeviceId);
+              if (checkingMic) startMicCheck(currentDeviceId);
             }
           })));
         }
@@ -547,11 +593,9 @@
       }
 
       return function teardown() {
+        stopMicCheck();
         disposed = true;
         for (var index = 0; index < unsubscribers.length; index++) unsubscribers[index]();
-        if (bridge.micPreview && typeof bridge.micPreview.stop === 'function') {
-          bridge.micPreview.stop().catch(function () {});
-        }
       };
     }
   };

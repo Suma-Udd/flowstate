@@ -2,6 +2,11 @@
 
 All notable changes to Flowstate. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- The Dictation screen no longer opens the microphone by itself. The level meter now runs only when you press Check microphone, and stops after 15 seconds, when you leave the screen or when the window is minimised. Bluetooth headsets keep their normal sound quality while the screen is open.
+
 ## [0.1.0]
 
 First public release.

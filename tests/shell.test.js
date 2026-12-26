@@ -249,6 +249,8 @@ function fakeDom() {
   doc.documentElement = html;
   doc.defaultView = view;
   doc.querySelector = (selector) => slots[selector] || null;
+  doc.addEventListener = () => {};
+  doc.removeEventListener = () => {};
 
   return { doc, html, slots, window: view, media };
 }
