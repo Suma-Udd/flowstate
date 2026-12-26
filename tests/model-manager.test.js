@@ -3,7 +3,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { EventEmitter } = require('node:events');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -36,137 +35,121 @@ function response(body, {
 }
 
 async function createHarness(t, {
-  archiveBytes = Buffer.from('archive-data'),
-  vadBytes = Buffer.from('vad-data'),
+  modelBytes = Buffer.from('model-data'),
+  tokenBytes = Buffer.from('tokens'),
   fetchImpl,
   now,
+  oldModelEntries = [],
 } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flowstate-model-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const modelName = 'test-model';
-  const modelArchive = {
-    filename: `${modelName}.tar.bz2`,
-    url: 'https://example.test/model',
-    bytes: archiveBytes.length,
-    sha256: sha256(archiveBytes),
-  };
-  const vadAsset = {
-    filename: 'silero_vad.onnx',
-    url: 'https://example.test/vad',
-    bytes: vadBytes.length,
-    sha256: sha256(vadBytes),
-  };
+  const file = (filename, bytes, url) => ({
+    filename, url: `https://example.test/${url}`, bytes: bytes.length, sha256: sha256(bytes),
+  });
+  const modelFiles = [
+    file('model.bin', modelBytes, 'model'),
+    file('tokens.txt', tokenBytes, 'tokens'),
+  ];
   const requests = [];
-  const defaultFetch = async (url, options = {}) => {
-    requests.push({ url, options });
-    const bytes = url === modelArchive.url ? archiveBytes : vadBytes;
-    return response([bytes]);
-  };
-  const spawnProcess = (_command, args) => {
-    const child = new EventEmitter();
-    queueMicrotask(async () => {
-      try {
-        const destination = args[args.indexOf('-C') + 1];
-        const directory = path.join(destination, modelName);
-        await fs.mkdir(directory, { recursive: true });
-        await fs.writeFile(path.join(directory, 'model.bin'), 'model');
-        child.emit('exit', 0);
-      } catch (error) {
-        child.emit('error', error);
-      }
-    });
-    return child;
-  };
-  const logs = [];
-  const manager = createModelManager({
+  const errors = [];
+  const createManager = () => createModelManager({
     modelsDirectory: root,
     modelName,
-    modelArchive,
-    vadAsset,
-    requiredModelFiles: [{ filename: 'model.bin', minimumBytes: 5 }],
-    fetchImpl: fetchImpl ?? defaultFetch,
-    spawnProcess,
+    modelFiles,
+    oldModelEntries,
+    fetchImpl: fetchImpl ?? (async (url, options = {}) => {
+      requests.push({ url, options });
+      return response([url.endsWith('/model') ? modelBytes : tokenBytes]);
+    }),
     now,
-    logger: {
-      log: (message) => logs.push(['log', message]),
-      error: (message) => logs.push(['error', message]),
-    },
+    logger: { log() {}, error: (message) => errors.push(message) },
   });
+  const directory = path.join(root, modelName);
+  await fs.mkdir(directory);
   return {
-    archiveBytes,
-    logs,
-    manager,
-    modelArchive,
-    modelName,
+    createManager,
+    directory,
+    errors,
+    manager: createManager(),
+    modelBytes,
+    partial: path.join(directory, 'model.bin.partial'),
     requests,
     root,
-    vadAsset,
-    vadBytes,
+    tokenBytes,
   };
 }
 
-test('a partial model download resumes with an HTTP range and installs atomically', async (t) => {
-  const h = await createHarness(t);
-  const partial = path.join(h.root, `${h.modelArchive.filename}.partial`);
-  const prefix = h.archiveBytes.subarray(0, 4);
-  await fs.writeFile(partial, prefix);
-
+test('a partial download resumes with an HTTP range and installs every file', async (t) => {
+  const modelBytes = Buffer.from('model-data');
   const requests = [];
-  const manager = createModelManager({
-    modelsDirectory: h.root,
-    modelName: h.modelName,
-    modelArchive: h.modelArchive,
-    vadAsset: h.vadAsset,
-    requiredModelFiles: [{ filename: 'model.bin', minimumBytes: 5 }],
+  const h = await createHarness(t, {
+    modelBytes,
     fetchImpl: async (url, options = {}) => {
       requests.push({ url, options });
-      if (url === h.modelArchive.url) {
-        return response(
-          [h.archiveBytes.subarray(prefix.length)],
-          {
-            status: 206,
-            contentRange: `bytes ${prefix.length}-${h.archiveBytes.length - 1}/` +
-              `${h.archiveBytes.length}`,
-          }
-        );
-      }
-      return response([h.vadBytes]);
-    },
-    spawnProcess: (_command, args) => {
-      const child = new EventEmitter();
-      queueMicrotask(async () => {
-        const destination = args[args.indexOf('-C') + 1];
-        const directory = path.join(destination, h.modelName);
-        await fs.mkdir(directory, { recursive: true });
-        await fs.writeFile(path.join(directory, 'model.bin'), 'model');
-        child.emit('exit', 0);
+      if (!url.endsWith('/model')) return response([Buffer.from('tokens')]);
+      return response([modelBytes.subarray(4)], {
+        status: 206,
+        contentRange: `bytes 4-${modelBytes.length - 1}/${modelBytes.length}`,
       });
-      return child;
     },
-    logger: { log() {}, error() {} },
   });
+  await fs.writeFile(h.partial, modelBytes.subarray(0, 4));
 
-  await manager.inspect();
-  const status = await manager.download();
+  assert.equal((await h.manager.inspect()).phase, 'missing', 'a paused download is not corrupt');
+  const status = await h.manager.download();
 
   assert.equal(status.phase, 'ready');
-  assert.equal(requests[0].options.headers.Range, `bytes=${prefix.length}-`);
-  assert.equal(
-    await fs.readFile(path.join(h.root, h.modelName, 'model.bin'), 'utf8'),
-    'model'
+  assert.equal(requests[0].options.headers.Range, 'bytes=4-');
+  assert.deepEqual(await fs.readFile(path.join(h.directory, 'model.bin')), modelBytes);
+  assert.deepEqual((await fs.readdir(h.directory)).sort(), ['model.bin', 'tokens.txt']);
+  assert.equal((await h.createManager().inspect()).phase, 'ready', 'the next start finds it');
+});
+
+test('a finished model with a damaged file is corrupt, and only that file is fetched', async (t) => {
+  const h = await createHarness(t);
+  await h.manager.inspect();
+  await h.manager.download();
+  await fs.writeFile(path.join(h.directory, 'tokens.txt'), 'cut');
+  h.requests.length = 0;
+
+  const manager = h.createManager();
+  assert.equal((await manager.inspect()).phase, 'corrupt');
+  assert.equal((await manager.download()).phase, 'ready');
+  assert.deepEqual(h.requests.map((request) => request.url), ['https://example.test/tokens']);
+});
+
+test('the model of an earlier version is replaced, and removed only once the new one works', async (t) => {
+  let online = false;
+  const h = await createHarness(t, {
+    oldModelEntries: ['old-model', 'old-vad.onnx'],
+    fetchImpl: async (url) => {
+      if (!online) throw new Error('offline');
+      return response([Buffer.from(url.endsWith('/model') ? 'model-data' : 'tokens')]);
+    },
+  });
+  await fs.mkdir(path.join(h.root, 'old-model'));
+  await fs.writeFile(path.join(h.root, 'old-model', 'encoder.onnx'), 'old');
+  await fs.writeFile(path.join(h.root, 'old-vad.onnx'), 'old');
+  await fs.writeFile(
+    path.join(h.root, MANIFEST_FILENAME),
+    JSON.stringify({ version: 1, modelName: 'old-model' })
   );
-  assert.equal(
-    JSON.parse(await fs.readFile(path.join(h.root, MANIFEST_FILENAME), 'utf8'))
-      .modelArchiveSha256,
-    h.modelArchive.sha256
-  );
-  await assert.rejects(fs.access(partial), { code: 'ENOENT' });
+
+  const status = await h.manager.inspect();
+  assert.equal(status.phase, 'missing');
+  assert.equal(status.error, null);
+  await assert.rejects(h.manager.download(), /offline/);
+  await fs.access(path.join(h.root, 'old-model', 'encoder.onnx'));
+
+  online = true;
+  assert.equal((await h.manager.download()).phase, 'ready');
+  assert.deepEqual((await fs.readdir(h.root)).sort(), [MANIFEST_FILENAME, 'test-model']);
 });
 
 test('a server that ignores Range safely restarts the partial file from zero', async (t) => {
   const h = await createHarness(t);
-  const partial = path.join(h.root, `${h.modelArchive.filename}.partial`);
-  await fs.writeFile(partial, h.archiveBytes.subarray(0, 3));
+  await fs.writeFile(h.partial, h.modelBytes.subarray(0, 3));
 
   await h.manager.inspect();
   const status = await h.manager.download();
@@ -180,9 +163,9 @@ test('a SHA-256 mismatch fails loudly and removes the corrupt partial file', asy
   const corrupt = Buffer.from('corrupt--data');
   assert.equal(corrupt.length, expected.length);
   const h = await createHarness(t, {
-    archiveBytes: expected,
+    modelBytes: expected,
     fetchImpl: async (url) => (
-      url.endsWith('/model') ? response([corrupt]) : response([Buffer.from('vad-data')])
+      url.endsWith('/model') ? response([corrupt]) : response([Buffer.from('tokens')])
     ),
   });
 
@@ -194,16 +177,16 @@ test('a SHA-256 mismatch fails loudly and removes the corrupt partial file', asy
   assert.equal(h.manager.getState().phase, 'error');
   assert.match(h.manager.getState().error, /corrupt download was removed/);
   await assert.rejects(
-    fs.access(path.join(h.root, `${h.modelArchive.filename}.partial`)),
+    fs.access(h.partial),
     { code: 'ENOENT' }
   );
 });
 
 test('cancel keeps partial bytes and the next attempt resumes them', async (t) => {
-  const archiveBytes = Buffer.from('resume-this-download');
+  const modelBytes = Buffer.from('resume-this-download');
   let requestCount = 0;
   const h = await createHarness(t, {
-    archiveBytes,
+    modelBytes,
     now: (() => {
       let value = 0;
       return () => {
@@ -212,17 +195,17 @@ test('cancel keeps partial bytes and the next attempt resumes them', async (t) =
       };
     })(),
     fetchImpl: async (url, options = {}) => {
-      if (!url.endsWith('/model')) return response([Buffer.from('vad-data')]);
+      if (!url.endsWith('/model')) return response([Buffer.from('tokens')]);
       requestCount += 1;
       const offset = Number(options.headers?.Range?.match(/\d+/)?.[0] ?? 0);
-      const remaining = archiveBytes.subarray(offset);
+      const remaining = modelBytes.subarray(offset);
       return response(
         [...remaining].map((byte) => Buffer.from([byte])),
         offset > 0
           ? {
               status: 206,
-              contentRange: `bytes ${offset}-${archiveBytes.length - 1}/` +
-                `${archiveBytes.length}`,
+              contentRange: `bytes ${offset}-${modelBytes.length - 1}/` +
+                `${modelBytes.length}`,
             }
           : {}
       );
@@ -239,9 +222,8 @@ test('cancel keeps partial bytes and the next attempt resumes them', async (t) =
   unsubscribe();
   assert.equal(cancelled.phase, 'cancelled');
 
-  const partial = path.join(h.root, `${h.modelArchive.filename}.partial`);
-  const partialSize = (await fs.stat(partial)).size;
-  assert.ok(partialSize > 0 && partialSize < archiveBytes.length);
+  const partialSize = (await fs.stat(h.partial)).size;
+  assert.ok(partialSize > 0 && partialSize < modelBytes.length);
 
   const ready = await h.manager.download();
   assert.equal(ready.phase, 'ready');

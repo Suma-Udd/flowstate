@@ -322,7 +322,7 @@ const FAKE_VERSIONS = Object.freeze({
   appVersion: '0.1.0-test',
   electronVersion: '43.2.0',
   nodeVersion: '22.0.0',
-  modelVersion: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
+  modelVersion: 'cohere-transcribe-2.0-nano-int8',
   sherpaVersion: '1.13.4',
   platform: 'Windows test-machine',
   configLocation: 'C:\\fake\\config.json',
@@ -500,7 +500,7 @@ test('config channels redact credentials and accept only the v1 renderer schema'
 
   const updated = await h.ipc.invoke(CHANNELS.configSet, event, {
     audio: { deviceId: 'mic-2' },
-    asr: { languages: ['en', 'el'], unloadAfterMinutes: 30, hotwords: false },
+    asr: { languages: ['en', 'el'], unloadAfterMinutes: 30 },
     llm: {
       enabled: false,
       timeoutMs: 2_500,
@@ -512,7 +512,6 @@ test('config channels redact credentials and accept only the v1 renderer schema'
   });
   assert.equal(updated.audio.deviceId, 'mic-2');
   assert.deepEqual(updated.asr.languages, ['en', 'el']);
-  assert.equal(updated.asr.hotwords, false);
   assert.equal(updated.llm.enabled, false);
   assert.equal(updated.llm.removeFillers, false);
   assert.equal(updated.system.autostart, false);
@@ -525,7 +524,6 @@ test('config channels redact credentials and accept only the v1 renderer schema'
     { ui: { windowBounds: { x: 0, y: 0 } } },
     { audio: { deviceId: 42 } },
     { asr: { languages: ['en', 'en'] } },
-    { asr: { hotwords: 'yes' } },
     { hotkey: { chord: ['Meta', 'L'] } },
     { llm: { provider: 'DeepSeek' } },
     { llm: { removeFillers: 'yes' } },
@@ -1007,7 +1005,7 @@ test('app.version returns real facts and recent errors without touching the clip
   const info = await h.ipc.invoke(CHANNELS.appVersion, event);
 
   assert.equal(info.appVersion, '0.1.0-test');
-  assert.equal(info.modelVersion, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8');
+  assert.equal(info.modelVersion, 'cohere-transcribe-2.0-nano-int8');
   assert.equal(info.recentErrors.length, 1);
   assert.match(info.recentErrors[0].message, /no speech detected/);
   assert.equal(h.clipboard.written, null);

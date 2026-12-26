@@ -84,8 +84,8 @@
       html: function () {
         return ''
           + '<h1 class="onb-title">Get the speech model</h1>'
-          + '<p class="onb-lead">Flowstate needs a speech recognition model. It is about 490 MB,'
-          + ' downloaded once from the open-source sherpa-onnx project and kept on this PC.</p>'
+          + '<p class="onb-lead">Flowstate needs a speech recognition model. It is about 520 MB,'
+          + ' downloaded once from Hugging Face and kept on this PC.</p>'
           + '<div class="onb-model">'
           + '<progress class="progress" data-progress max="100" value="0">0%</progress>'
           + '<div class="onb-model-line"><span data-model-title>Checking…</span>'

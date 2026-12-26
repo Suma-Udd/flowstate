@@ -17,7 +17,7 @@ const { CHANNELS: appChannels } = require('../src/main/ipc');
 const { CHANNELS: setupChannels } = require('../src/main/model-window');
 
 test('first-run copy explains the local model, storage, progress, and cancel', () => {
-  assert.match(html, /Parakeet/);
+  assert.match(html, /Cohere Transcribe/);
   assert.match(html, /transcribes entirely on this\s+computer/i);
   assert.match(html, /Local AppData/);
   assert.match(html, /<progress\b/);
@@ -67,5 +67,5 @@ test('production startup keeps the model in Local AppData and gates the worker',
     /path\.join\(localAppData,\s*'flowstate',\s*'models'\)/
   );
   assert.match(appMain, /modelManager\.getState\(\)\.phase !== 'ready'/);
-  assert.match(appMain, /workerArgs:\s*\[modelsDirectory,/);
+  assert.match(appMain, /workerArgs:\s*\[modelsDirectory\]/);
 });

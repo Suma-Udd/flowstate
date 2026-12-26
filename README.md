@@ -7,7 +7,7 @@ Flowstate is a free, open-source voice dictation app for Windows, an open-source
 <p align="center">
   <a href="https://github.com/Suma-Udd/flowstate/releases/latest/download/Flowstate-Setup.exe"><b>Download Flowstate-Setup.exe</b></a>
   <br>
-  <sub>Windows 10 or 11, 64-bit. About 110 MB, plus a 490 MB speech model on first run.</sub>
+  <sub>Windows 10 or 11, 64-bit. About 110 MB, plus a 520 MB speech model on first run.</sub>
 </p>
 
 <p align="center">
@@ -60,14 +60,15 @@ Cleanup is a short edit of your own words, so it costs a fraction of a cent per 
 
 ## Languages
 
-The speech model, NVIDIA Parakeet TDT 0.6B v3, transcribes 25 European languages and works out which one you are speaking: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian.
+The speech model, Cohere Transcribe 2 Nano, runs on your PC. Pick the languages you speak in Settings, General: **English**, **German** and **Greek**. Flowstate works out which of them you are using.
 
 Be honest about the limits:
 
 - **English and German** are the best supported. Cleanup, the language guess and the tests are built around them.
-- **Greek** is supported but weak. Expect mistakes.
-- **Other languages** are transcribed by the model, but cleanup is not tuned for them, so you get the raw transcript.
-- Very quiet speech and whispering are not handled well, and the model runs on the CPU, so a long dictation takes a moment to appear after you let go.
+- **Greek** has not been tested much. Expect mistakes.
+- **Other languages** are not supported.
+- **Whispering** works, with more mistakes than a normal voice: about one word in six was wrong in a small English test, and more in German.
+- The model runs on the CPU, so a long dictation takes a moment to appear after you let go.
 
 ## Privacy
 
@@ -75,7 +76,7 @@ Be honest about the limits:
 - **Text goes out only if you add a cleanup key**, and only to the provider you chose. Only the text of that one dictation is sent, never audio, and never your history.
 - Your API key is stored only in `%APPDATA%\flowstate\config.json` on your PC.
 - Your history, dictionary and snippets stay in `%APPDATA%\flowstate`.
-- Flowstate has no analytics and no telemetry. The only other network use is downloading the speech model once from the sherpa-onnx project on GitHub, and asking GitHub whether a newer Flowstate exists.
+- Flowstate has no analytics and no telemetry. The only other network use is downloading the speech model once from Hugging Face, and asking GitHub whether a newer Flowstate exists.
 - To notice the shortcut, Flowstate listens to the keyboard for the hold-to-talk keys. It does not record what you type.
 
 ## Updates
@@ -94,7 +95,7 @@ Updates are verified two ways before anything runs: a SHA-256 checksum and an Ed
 
 **The shortcut does nothing, or Windows reacts to it.** Another program may use the same keys. Pick a different shortcut in Settings, General, **Change**.
 
-**The first run is stuck downloading.** The model is about 490 MB. If it fails, press **Try again** in the setup or **Re-download** on the Dictation screen. A firewall or a proxy that blocks github.com will stop it.
+**The first run is stuck downloading.** The model is about 520 MB. If it fails, press **Try again** in the setup or **Re-download** on the Dictation screen. A firewall or a proxy that blocks huggingface.co will stop it.
 
 **Antivirus complains.** Flowstate uses a global keyboard hook to detect the shortcut, which some antivirus tools flag. The code is all in this repository.
 
@@ -127,7 +128,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is organised and what a 
 
 ## How it works
 
-Hold the keys and the microphone opens. When you let go, a voice-activity detector trims the silence, the Parakeet model turns speech into text, and your dictionary and snippets are applied. If you set a cleanup key, a small language model tidies the text, and a guard rejects anything that is not an edit of what you said. The result is pasted with a simulated Ctrl+V and your clipboard is restored.
+Hold the keys and the microphone opens. When you let go, quiet speech is made louder, the speech model turns it into text, and your dictionary and snippets are applied. If you set a cleanup key, a small language model tidies the text, and a guard rejects anything that is not an edit of what you said. The result is pasted with a simulated Ctrl+V and your clipboard is restored.
 
 Electron app, plain JavaScript, no bundler. Speech recognition runs through sherpa-onnx in a background process that unloads when you have not dictated for a while, so Flowstate is light when idle.
 
