@@ -1,19 +1,10 @@
 /* ==========================================================================
-   Flowstate — renderer library (issue #16)
+   Flowstate: renderer library
 
-   Icons, escaping, formatting. Everything the shell and the views need and
-   nothing else. Vanilla JS, no framework, no bundler, no build step: loaded as
-   a classic script by index.html and required directly by the tests, hence the
-   UMD-ish tail.
-
-   This is deliberately the same icon set and the same helpers the #09 mockups
-   carry in src/renderer/mockups/shell.js. That file is frozen review
-   scaffolding — it is the artefact gate G2 compares against, it must keep
-   opening standalone over http, and it is deleted once #18/#19/#24/#25/#29/#31
-   have replaced every mockup with a live screen. Making it depend on this file
-   would put the live app inside the review artefact's dependency chain, which
-   is the wrong direction. Until then the app depends on this file and on
-   nothing in mockups/.
+   Icons, escaping, formatting and the few pieces of markup more than one
+   screen needs. Vanilla JS, no framework, no build step: loaded as a classic
+   script by index.html and required directly by the tests, hence the UMD-ish
+   tail.
    ========================================================================== */
 
 (function (root, factory) {
@@ -78,7 +69,7 @@
 
     /* Window controls. Windows draws these as thin 10px glyphs on a 1px grid,
        which is why they are square paths rather than the rounded 1.75 stroke
-       every other icon in the app uses — see .titlebar-btn svg in app.css. */
+       every other icon in the app uses. See .titlebar-btn svg in app.css. */
     winMinimise: ['M4 12h16'],
     winMaximise: ['M5 5h14v14H5Z'],
     winRestore: ['M8 8h11v11H8Z', 'M15 5H5v10'],
@@ -128,25 +119,39 @@
 
   function langLabel(code) { return LANG_LABEL[code] || code || 'unknown language'; }
 
-  function langBadge(code) {
-    return '<span class="badge">' + esc(langLabel(code)) + '</span>';
-  }
-
   function categoryIcon(category) { return CATEGORY_ICON[category] || 'fileText'; }
 
-  /* Grouped rows, as most settings screens do them: label and
-     current value on the left, the control on the right, a hairline between.
-     One builder for all three Settings screens, so a row on General is
-     byte-identical to a row on System.
+  /* The key names config stores, as they are printed on the keyboard. */
+  function chordHtml(chord) {
+    return chord.map(function (key) {
+      return '<kbd class="kbd">' + esc(key === 'Meta' ? 'Win' : key) + '</kbd>';
+    }).join('');
+  }
 
-     `label`, `value` and `action` are markup — callers escape what they
-     interpolate, because every one of them has a <kbd>, a <select> or a
-     <button> to put there. `hint` is plain text and is escaped here.
+  var TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+  var DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 
-     The reference's "label and current value on the left" holds when the control
-     is a button. Where the control is a select, a switch or a segmented group it
-     already states the current value, and printing it twice is noise — those
-     rows pass null for value and keep only the hint. */
+  /** '14:03' for today, 'Yesterday, 21:30', then '12 Oct'. Nothing that goes
+      stale while it is on screen. */
+  function when(at, now) {
+    var then = new Date(at);
+    if (Number.isNaN(then.getTime())) return '';
+    var today = now ? new Date(now) : new Date();
+    if (then.toDateString() === today.toDateString()) return TIME.format(then);
+    today.setDate(today.getDate() - 1);
+    return then.toDateString() === today.toDateString()
+      ? 'Yesterday, ' + TIME.format(then)
+      : DAY.format(then);
+  }
+
+  function count(n, one, many) {
+    return num(n) + ' ' + (n === 1 ? one : many);
+  }
+
+  /* One setting per line: what it is on the left, the control on the right.
+     `label`, `value` and `action` are markup, so callers escape what they
+     interpolate. `hint` is plain text and is escaped here. A control that
+     already shows its value (a select, a switch) passes null for `value`. */
   function row(label, value, hint, action) {
     return '<div class="row">'
       + '<div class="row-main">'
@@ -165,12 +170,8 @@
       + (checked ? ' checked' : '') + ' aria-label="' + esc(label) + '">';
   }
 
-  /* The empty state for any list screen: no dictionary terms, no snippets, no
-     history, no recent dictations. `action` is markup (a real <button> or a
-     real route link, never href="#") — omit it where there is nothing useful
-     to do from here. Reuses .empty, which until now only rendered the shell's
-     own "this screen could not load" fallback (app.js's fail()) — the same
-     icon/title/body shape is exactly right for "there is nothing here yet". */
+  /* What a list shows when there is nothing in it. `action` is markup: a real
+     <button> or a real route link, never href="#". */
   function emptyState(iconName, title, body, action) {
     return '<div class="empty">' + icon(iconName)
       + '<p class="empty-title">' + esc(title) + '</p>'
@@ -186,8 +187,7 @@
   function skeletonRows(count) {
     var out = '';
     for (var i = 0; i < count; i++) {
-      out += '<li class="list-item skel-item" aria-hidden="true">'
-        + '<div class="list-main">'
+      out += '<li class="list-item" aria-hidden="true"><div>'
         + '<span class="skel skel-line is-title"></span>'
         + '<span class="skel skel-line is-meta"></span>'
         + '</div></li>';
@@ -195,38 +195,88 @@
     return out;
   }
 
-  /* A skeleton page: the real header (title, subtitle) paints immediately —
-     it is static copy, not data, so there is nothing to placeholder — and the
-     list underneath it is `rowCount` skeleton rows in a real card, matching
-     the layout the live view will paint into. */
+  /* The real header, which is copy and not data, over placeholder rows. */
   function skeletonList(title, sub, rowCount) {
+    return pageHead(title, sub)
+      + '<p class="visually-hidden" role="status">Loading ' + esc(title.toLowerCase()) + '</p>'
+      + '<ul class="list" aria-hidden="true">' + skeletonRows(rowCount) + '</ul>';
+  }
+
+  /** The top of every page. `actions` is markup. */
+  function pageHead(title, sub, actions) {
     return '<header class="page-head"><div>'
       + '<h1 class="page-title">' + esc(title) + '</h1>'
-      + '<p class="page-sub">' + esc(sub) + '</p>'
-      + '</div></header>'
-      + '<p class="visually-hidden" role="status">Loading ' + esc(title.toLowerCase()) + '</p>'
-      + '<div class="stack">'
-      + '<section class="card is-flush"><ul class="list" aria-hidden="true">'
-      + skeletonRows(rowCount)
-      + '</ul></section>'
-      + '</div>';
+      + (sub ? '<p class="page-sub">' + esc(sub) + '</p>' : '')
+      + '</div>'
+      + (actions ? '<div class="page-actions">' + actions + '</div>' : '')
+      + '</header>';
+  }
+
+  function notice(text, isError) {
+    return '<div class="notice' + (isError ? ' is-danger' : '') + '">'
+      + icon(isError ? 'alert' : 'check') + '<p>' + esc(text) + '</p></div>';
+  }
+
+  /* One short line at the bottom of the window, with an optional way back.
+       options.action   the button's label, such as 'Undo'
+       options.onAction called when it is pressed
+       options.ms       how long it stays
+     Returns a function that takes it away early. */
+  var hideToast = null;
+
+  function toast(doc, text, options) {
+    var opts = options || {};
+    if (hideToast) hideToast();
+    var node = doc.createElement('div');
+    node.className = 'toast';
+    node.innerHTML = '<span>' + esc(text) + '</span>'
+      + (opts.action ? '<button type="button" class="btn">' + esc(opts.action) + '</button>' : '');
+    var timer = setTimeout(hide, opts.ms || (opts.action ? 5000 : 2000));
+
+    function hide() {
+      clearTimeout(timer);
+      node.remove();
+      if (hideToast === hide) hideToast = null;
+    }
+
+    if (opts.action) {
+      node.querySelector('button').addEventListener('click', function () {
+        hide();
+        opts.onAction();
+      });
+    }
+    (doc.querySelector('[data-toasts]') || doc.body).appendChild(node);
+    hideToast = hide;
+    return hide;
+  }
+
+  /** Copies text and shows it on the button that was pressed. */
+  function copyText(button, text) {
+    var doc = button.ownerDocument;
+    return doc.defaultView.navigator.clipboard.writeText(text).then(function () {
+      button.innerHTML = icon('check');
+      button.classList.add('is-done');
+      setTimeout(function () {
+        button.innerHTML = icon('copy');
+        button.classList.remove('is-done');
+      }, 1400);
+    }, function () {
+      toast(doc, 'That could not be copied');
+    });
   }
 
   /* A badge alone says "Error"; it does not say what to do. Shared by
-     dictation.js and settings-system.js, which each show the same real
-     model-manager state and must not drift into two different explanations
-     of the same failure. model-manager.js's own message where there is one
-     (a real SHA-256 mismatch, a real network failure), a plain fact where
-     there is not (nothing has been downloaded yet). Every case points at the
-     Re-download control already next to it. */
+     Home and Settings, which show the same model-manager state and must not
+     drift into two explanations of the same failure. model-manager.js's own
+     message where there is one, a plain fact where there is not. */
   var MODEL_FAIL_TEXT = {
-    missing: 'The speech model has not been downloaded yet. Dictation is unavailable until it is.',
-    corrupt: 'The downloaded model failed verification and was removed.',
-    cancelled: 'The download was cancelled before it finished.'
+    missing: 'The speech model is not downloaded yet, so dictation does not work.',
+    corrupt: 'The downloaded speech model was damaged and has been removed.',
+    cancelled: 'The speech model download was cancelled before it finished.'
   };
 
   /* ipcRenderer.invoke() wraps a rejected main-process handler as
-     "Error invoking remote method 'channel': Error: <original message>" —
+     "Error invoking remote method 'channel': Error: <original message>",
      useful in a stack trace, not on a screen. A real mics.list() failure
      (Windows privacy settings, a missing device) reaches a notice through
      exactly this path, so every such notice reads the reason a real service
@@ -238,19 +288,18 @@
       .replace(/^Error:\s*/, '');
   }
 
-  function modelNoticeHtml(state) {
+  function modelNoticeHtml(state, action) {
     if (state.phase !== 'error' && !MODEL_FAIL_TEXT[state.phase]) return '';
     var text = state.phase === 'error' && state.error
       ? state.error
       : (MODEL_FAIL_TEXT[state.phase] || 'The speech model could not be loaded.');
-    return '<div class="notice is-danger">' + icon('alert') + '<p>' + esc(text) + '</p></div>';
+    return '<div class="notice is-danger">' + icon('alert') + '<p>' + esc(text) + '</p>'
+      + (action || '') + '</div>';
   }
 
-  /* A native <dialog> for the two destructive actions in Settings (re-download
-     the model, clear history) — issue #19's "confirm first" rule. <dialog>
-     gives Escape-to-cancel, a focus trap and an ::backdrop scrim for free,
-     which is a lot of correct keyboard behaviour this app does not have to
-     write by hand. Resolves true if the caller confirmed, false otherwise. */
+  /* A native <dialog> for the things that cannot be undone. It gives
+     Escape-to-cancel, a focus trap and a backdrop for free. Resolves true if
+     the caller confirmed, false otherwise. */
   function confirmDialog(doc, options) {
     var opts = options || {};
     return new Promise(function (resolve) {
@@ -286,6 +335,68 @@
     });
   }
 
+  /* A dialog with a form in it. The form stays open and says why when something
+     cannot be saved, instead of closing on the text someone just typed.
+       options.title, options.submitLabel
+       options.fields           markup
+       options.read(dialog)     the value to save. Throws an Error to refuse it
+       options.save(value)      a promise */
+  function formDialog(doc, options) {
+    var dialog = doc.createElement('dialog');
+    dialog.className = 'confirm-dialog';
+    dialog.innerHTML = '<h2 class="card-title">' + esc(options.title) + '</h2>'
+      + '<form class="stack" novalidate>' + options.fields
+      + '<div data-error aria-live="polite"></div>'
+      + '<div class="btn-row">'
+      + '<button type="button" class="btn is-quiet" data-action="cancel">Cancel</button>'
+      + '<button type="submit" class="btn is-primary">' + esc(options.submitLabel) + '</button>'
+      + '</div></form>';
+    doc.body.appendChild(dialog);
+
+    function refuse(error) {
+      dialog.querySelector('[data-error]').innerHTML = notice(ipcErrorMessage(error), true);
+    }
+
+    dialog.addEventListener('close', function () { dialog.remove(); });
+    dialog.querySelector('[data-action="cancel"]').addEventListener('click', function () { dialog.close(); });
+    dialog.querySelector('form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var value;
+      try { value = options.read(dialog); } catch (error) { refuse(error); return; }
+      options.save(value).then(function () { dialog.close(); }, refuse);
+    });
+
+    dialog.showModal();
+    dialog.querySelector('input, textarea').focus();
+  }
+
+  /* --- export and import, for the dictionary and the snippets ------------- */
+
+  function saveJson(doc, name, data) {
+    var url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    var link = doc.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function importButtons() {
+    return '<button type="button" class="btn" data-action="import">Import</button>'
+      + '<input type="file" accept="application/json,.json" hidden data-import-input>'
+      + '<button type="button" class="btn" data-action="export">Export</button>';
+  }
+
+  /** The parsed file someone picked, or a rejection that says what is wrong. */
+  function readJson(input) {
+    var file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return Promise.resolve(null);
+    return file.text().then(function (text) {
+      try { return JSON.parse(text); } catch (error) { throw new Error('That file isn\'t a Flowstate export'); }
+    });
+  }
+
   return {
     ICONS: ICONS,
     LANG_LABEL: LANG_LABEL,
@@ -294,11 +405,21 @@
     num: num,
     words: words,
     langLabel: langLabel,
-    langBadge: langBadge,
+    chordHtml: chordHtml,
+    when: when,
+    count: count,
     categoryIcon: categoryIcon,
     row: row,
     toggle: toggle,
+    pageHead: pageHead,
+    notice: notice,
+    toast: toast,
+    copyText: copyText,
     confirmDialog: confirmDialog,
+    formDialog: formDialog,
+    saveJson: saveJson,
+    readJson: readJson,
+    importButtons: importButtons,
     emptyState: emptyState,
     skeletonRows: skeletonRows,
     skeletonList: skeletonList,

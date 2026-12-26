@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Microphone preview (issue #18) — the Dictation screen's live level meter.
+   Microphone preview (issue #18) — the level meter in Settings.
 
    Deliberately not the recorder in ../recorder/recorder.js: this never
    assembles PCM and never resamples. It reuses ../recorder/worklet.js purely

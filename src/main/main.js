@@ -420,7 +420,7 @@ async function initialise() {
   // Its own session partition, never session.defaultSession: recorder.js sets
   // its own permission handler there for the real dictation capture, and
   // Electron only keeps the last handler a session receives. An isolated
-  // partition means the Dictation screen's live level meter cannot fight that
+  // partition means the level meter in Settings cannot fight that
   // handler for the audio-permission grant.
   microphonePreviewService = createMicPreviewService({
     BrowserWindow,
@@ -505,6 +505,8 @@ async function initialise() {
       },
     },
     onWindowState: (window) => shellBridge?.notifyWindowState(window),
+    onPillState: (state) => ipcBridge?.notifyDictationState(state),
+    onPillAmplitude: (level) => ipcBridge?.notifyDictationLevel(level),
   });
   modelWindowController = createModelWindowController({
     BrowserWindow,

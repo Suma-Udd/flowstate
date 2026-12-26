@@ -3,13 +3,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const lib = require('../src/renderer/lib');
-const view = require('../src/renderer/views/dictation');
-const fixture = require('../src/renderer/fixtures/dictation.json');
+const view = require('../src/renderer/views/settings-general');
+const fixture = require('../src/renderer/fixtures/settings.json');
 
 function element() {
   const listeners = {};
   return {
     innerHTML: '',
+    hidden: false,
     textContent: '',
     value: '',
     options: [],
@@ -30,7 +31,7 @@ async function mount(t) {
       if (!elements.has(selector)) elements.set(selector, element());
       return elements.get(selector);
     },
-    querySelectorAll: () => fixture.inputLevel.bars.map(element),
+    querySelectorAll: (selector) => (selector.includes('meter-bar') ? [element(), element(), element()] : []),
   };
 
   // `open` mirrors the real service: the microphone is held between start and stop.
@@ -54,13 +55,13 @@ async function mount(t) {
     },
   };
 
-  const teardown = view.mount(root, { lib, bridge }, fixture);
+  const teardown = view.mount(root, { lib, bridge, theme: { mode: 'system' } }, fixture);
   await new Promise((resolve) => setImmediate(resolve));
   return {
     config, doc, mic, teardown,
     button: root.querySelector('[data-mic-check]'),
     label: root.querySelector('[data-mic-check-label]'),
-    peak: root.querySelector('[data-level-peak]'),
+    meter: root.querySelector('[data-meter]'),
     select: root.querySelector('[data-mic-select]'),
     error: root.querySelector('[data-mic-error]'),
   };
@@ -68,7 +69,6 @@ async function mount(t) {
 
 test('opening the screen or changing the device never opens the microphone', async (t) => {
   const h = await mount(t);
-  assert.equal(h.peak.textContent, 'Mic off');
   h.select.value = 'mic-b';
   h.select.fire('change');
   h.mic.configChanged({ ...h.config, audio: { deviceId: 'mic-c' } });
@@ -80,8 +80,7 @@ test('a check opens the chosen microphone and the button stops it', async (t) =>
   h.button.fire('click');
   assert.deepEqual(h.mic.starts, ['mic-a']);
   assert.equal(h.label.textContent, 'Stop');
-  h.mic.level(0.5);
-  assert.equal(h.peak.textContent, 'Peak 50%');
+  assert.equal(h.meter.hidden, false);
 
   h.select.value = 'mic-b';
   h.select.fire('change');
@@ -89,8 +88,8 @@ test('a check opens the chosen microphone and the button stops it', async (t) =>
 
   h.button.fire('click');
   assert.equal(h.mic.open, false);
-  assert.equal(h.label.textContent, 'Check microphone');
-  assert.equal(h.peak.textContent, 'Mic off');
+  assert.equal(h.label.textContent, 'Test');
+  assert.equal(h.meter.hidden, true);
 });
 
 test('a check lets go of the microphone by itself after 15 seconds', async (t) => {
@@ -112,7 +111,7 @@ test('hiding the window, leaving the screen or an error ends a check', async (t)
   h.button.fire('click');
   h.mic.error('The microphone disconnected.');
   assert.equal(h.mic.open, false);
-  assert.equal(h.label.textContent, 'Check microphone');
+  assert.equal(h.label.textContent, 'Test');
   assert.match(h.error.innerHTML, /disconnected/);
 
   h.button.fire('click');

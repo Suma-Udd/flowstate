@@ -125,31 +125,10 @@ for (const [themeName, palette] of [['light', LIGHT], ['dark', DARK_EXPLICIT]]) 
   });
 }
 
-test('--warn has no accessible tinted fill in the light theme', () => {
-  // This is why .notice.is-warn in app.css is an outlined callout rather than a
-  // tinted one, and why there is no .badge.is-warn at all. --warn is light enough
-  // (relative luminance 0.174) that it clears 4.5:1 only against --surface
-  // itself; every tint in the palette leaves it short, and no tint dark enough to
-  // fix it still reads as amber.
-  //
-  // Pinned here so that a future "tidy the warn styles up to match danger" fails
-  // a test rather than shipping 3.4:1 text. --t-micro and --t-caption are 11 and
-  // 12px, nowhere near WCAG's 18.66px-bold large-text threshold, so 4.5 is the
-  // floor for all of these.
-  const tints = ['--surface-alt', '--surface-hover', '--accent-soft'];
-
-  for (const bg of tints) {
-    const have = contrast(LIGHT['--warn'], LIGHT[bg]);
-    assert.ok(
-      have < 4.5,
-      `light: warn on ${bg} now measures ${have.toFixed(2)}:1 — the palette has `
-      + 'changed enough that .notice.is-warn could use a tinted fill again'
-    );
+test('--warn is ink, so red stays the only colour', () => {
+  for (const palette of [LIGHT, DARK_EXPLICIT]) {
+    assert.equal(palette['--warn'], palette['--text']);
   }
-
-  // And the one background it does clear, which is the one it uses.
-  assert.ok(contrast(LIGHT['--warn'], LIGHT['--surface']) >= 4.5);
-  assert.ok(contrast(DARK_EXPLICIT['--warn'], DARK_EXPLICIT['--surface']) >= 4.5);
 });
 
 test('the two dark palette blocks are identical', () => {

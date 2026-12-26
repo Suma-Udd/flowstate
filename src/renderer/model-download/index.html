@@ -10,14 +10,11 @@
 </head>
 <body>
   <main class="setup" aria-labelledby="setup-title">
-    <div class="setup-mark" aria-hidden="true">
-      <span></span><span></span><span></span><span></span><span></span>
-    </div>
-    <p class="eyebrow">ONE-TIME SETUP</p>
-    <h1 id="setup-title">Your speech model lives here.</h1>
+    <span class="setup-mark" aria-hidden="true"></span>
+    <h1 id="setup-title">Getting the speech model</h1>
     <p class="intro">
       Flowstate downloads Parakeet once, then transcribes entirely on this
-      computer. Audio never needs to leave it.
+      computer. Your voice never leaves it.
     </p>
 
     <section class="download-card" aria-live="polite">
@@ -39,8 +36,8 @@
 
     <p class="error" data-error hidden></p>
     <div class="actions">
-      <button type="button" class="btn secondary" data-cancel>Cancel</button>
-      <button type="button" class="btn primary" data-download hidden>
+      <button type="button" class="btn" data-cancel>Cancel</button>
+      <button type="button" class="btn is-primary" data-download hidden>
         Resume download
       </button>
     </div>

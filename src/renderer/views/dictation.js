@@ -1,16 +1,13 @@
 /* ==========================================================================
-   Dictation — the home screen. What you see when you open the app.
+   Home: today's words on the dot display, the shortcut, and what you said last.
 
-   `html()` still renders from the #09 fixture: it is the graceful initial
-   paint (and, over http with no bridge, the whole story), and it is what
-   tests/shell.test.js exercises directly. Issue #18's job is `mount()` — once
-   the screen is up, it replaces the hotkey chord, the microphone list, the
-   speech model card and the language chips with the real channels from #17,
-   runs the live microphone level meter (src/main/mic-preview.js) when asked
-   to and never on its own, and wires the "test your setup" button to
-   src/main/test-run.js. The "Recent dictations" list tries the real history
-   channel and only keeps the fixture rows if that channel is not there yet —
-   #28 is what makes it answer.
+   The display follows a real dictation while the window is open: it turns into
+   your voice, sweeps while the text is cleaned up, then counts up. Opening this
+   screen never opens the microphone. The microphone test lives in Settings.
+
+   html() paints from the fixture when there is no bridge, which is what the
+   tests and a page opened in a plain browser see. With a bridge the numbers
+   and the list start empty instead, so made-up text is never on screen.
    ========================================================================== */
 
 (function (root, factory) {
@@ -21,160 +18,51 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var STATUS = {
-    loaded: ['is-success', 'Loaded'],
-    loading: ['is-warn', 'Loading'],
-    missing: ['is-danger', 'Not downloaded']
-  };
+  var RECENT = 4;
+  var HEADLINE = { listening: 'Listening', thinking: 'Cleaning up', pasting: 'Pasting' };
+  var DISPLAY = { listening: 'voice', thinking: 'thinking' };
+  var MIC_IDLE = ['Mic only when you talk', 'It closes about 30 seconds after you let go'];
+  var MIC_LIVE = ['Mic is on', 'Let go of the keys to stop'];
+  var DOWNLOADING = { downloading: 'Getting the speech model', verifying: 'Checking the speech model', installing: 'Unpacking the speech model' };
 
-  /* Mirrors MIN_HOLD_MS in src/main/dictation.js. This is a fixed app
-     behaviour, not a per-user setting, so it is a constant here rather than a
-     config field there is nothing to fetch. */
-  var TAP_CANCEL_MS = 300;
-
-  /* The level meter needs the microphone open, and an open microphone drops a
-     Bluetooth headset to call quality. So it only runs on request, and stops
-     by itself after this long. */
-  var MIC_CHECK_MS = 15000;
-
-  /* config.hotkey.chord stores uiohook's canonical code — src/main/hotkey.js's
-     KEY_CODES has no "Win", only "Meta" — but the key cap should say what is
-     printed on the keyboard. Every other token (Ctrl, Alt, Shift, letters) is
-     already display-ready. */
-  var KEY_LABEL = { Meta: 'Win' };
-  function keyLabel(key) { return KEY_LABEL[key] || key; }
-
-  /* Real model-manager phases (src/main/model-manager.js getState().phase),
-     as opposed to the fixture's decorative loaded/loading/missing status. */
-  var PHASE_BADGE = {
-    ready: ['is-success', 'Loaded'],
-    downloading: ['is-warn', 'Downloading'],
-    verifying: ['is-warn', 'Verifying'],
-    installing: ['is-warn', 'Installing'],
-    checking: ['is-warn', 'Checking'],
-    missing: ['is-danger', 'Not downloaded'],
-    corrupt: ['is-danger', 'Not downloaded'],
-    cancelled: ['is-danger', 'Not downloaded'],
-    error: ['is-danger', 'Error']
-  };
-
-  /* Static, correct facts about the one model this app ships — not a
-     statistic, so a constant is honest here. size/location come from the
-     model manager at runtime. */
-  var MODEL_DISPLAY = { name: 'Parakeet TDT 0.6B v3', quantisation: 'int8' };
-
-  function chordHtml(esc, chord) {
-    return chord.map(function (key) {
-      return '<kbd class="kbd">' + esc(keyLabel(key)) + '</kbd>';
-    }).join('<span class="chord-plus" aria-hidden="true">+</span>');
+  function headlineHtml(esc, text) {
+    return '<span>' + esc(text) + '</span>';
   }
 
-  function chordHintText(tapCancelMs) {
-    return 'Hold to talk. A tap under ' + tapCancelMs
-      + ' ms cancels silently, so a mistyped chord never leaves an empty dictation behind.';
+  function factHtml(esc, name, fact) {
+    return '<div data-fact="' + name + '"><b>' + esc(fact[0]) + '</b><span>' + esc(fact[1]) + '</span></div>';
   }
 
-  function micOptionHtml(esc, mic, selectedDeviceId) {
-    return '<option value="' + esc(mic.deviceId) + '"'
-      + (mic.deviceId === selectedDeviceId ? ' selected' : '') + '>'
-      + esc(mic.label) + (mic.isDefault ? ' — system default' : '')
-      + '</option>';
+  function micFact(lib, label, languages) {
+    return [label || 'Windows default mic', languages.map(lib.langLabel).join(', ')];
   }
 
-  function languageChipsHtml(esc, langLabel, enabledCodes) {
-    return ['en', 'de', 'el'].map(function (code) {
-      var enabled = enabledCodes.indexOf(code) !== -1;
-      return '<button type="button" class="chip" aria-pressed="' + (enabled ? 'true' : 'false')
-        + '" lang="' + esc(code) + '">' + esc(langLabel(code)) + '</button>';
-    }).join('');
+  function privacyFact(cleanupOn) {
+    return ['Speech stays on this PC', cleanupOn
+      ? 'Only the text goes out for cleanup'
+      : 'Nothing goes out'];
   }
 
-  function modelRows(lib, model) {
+  function recentHtml(lib, entries, newId) {
     var esc = lib.esc;
-    var rows = [
-      ['Model', esc(model.name) + ' · ' + esc(model.quantisation), null],
-      ['On disk', lib.num(model.sizeMb) + ' MB', null],
-      ['Cold load', lib.num(model.coldLoadMs) + ' ms', 'Paid once at startup, then the model stays warm.'],
-      ['Unload when idle', 'After ' + model.unloadAfterMinutes + ' minutes', null]
-    ];
-
-    return rows.map(function (row) {
-      return '<div class="row"><div class="row-main">'
-        + '<p class="row-label">' + row[0] + '</p>'
-        + '<p class="row-value">' + row[1] + '</p>'
-        + (row[2] ? '<p class="row-hint">' + esc(row[2]) + '</p>' : '')
-        + '</div></div>';
-    }).join('')
-      + '<div class="row"><div class="row-main">'
-      + '<p class="row-label">Location</p>'
-      + '<p class="row-value"><span class="mono">' + esc(model.location) + '</span></p>'
-      + '</div><div class="row-action">'
-      + '<button type="button" class="btn" data-action="redownload">' + lib.icon('refresh') + '<span>Re-download</span></button>'
-      + '</div></div>';
-  }
-
-  /* The real model-manager tracks download bytes and a phase, not a friendly
-     name, a cold-load time or an on-disk size — those either do not exist yet
-     (cold load is never surfaced over IPC) or mean something different
-     (state.totalBytes is the download size, not the extracted size). Rows
-     this cannot honestly fill are omitted rather than guessed. */
-  function realModelRows(lib, state, config) {
-    var esc = lib.esc;
-    var rows = [
-      ['Model', esc(MODEL_DISPLAY.name) + ' · ' + esc(MODEL_DISPLAY.quantisation), null],
-      ['Download size', lib.num(Math.round(state.totalBytes / (1024 * 1024))) + ' MB', null]
-    ];
-    if (config && config.asr) {
-      rows.push(['Unload when idle', 'After ' + config.asr.unloadAfterMinutes + ' minutes', null]);
-    }
-
-    return rows.map(function (row) {
-      return '<div class="row"><div class="row-main">'
-        + '<p class="row-label">' + row[0] + '</p>'
-        + '<p class="row-value">' + row[1] + '</p>'
-        + (row[2] ? '<p class="row-hint">' + esc(row[2]) + '</p>' : '')
-        + '</div></div>';
-    }).join('')
-      + '<div class="row"><div class="row-main">'
-      + '<p class="row-label">Location</p>'
-      + '<p class="row-value"><span class="mono">' + esc(state.modelsDirectory) + '</span></p>'
-      + '</div><div class="row-action">'
-      + '<button type="button" class="btn" data-action="redownload">' + lib.icon('refresh') + '<span>Re-download</span></button>'
-      + '</div></div>';
-  }
-
-  /* <ul> may only contain <li>: the empty state is a sibling the caller
-     swaps the list for, never a <div> nested inside it. */
-  function recentListHtml(lib, entries) {
     if (!entries || entries.length === 0) {
-      return lib.emptyState('clock', 'No dictations yet',
-        'Hold your hotkey and start talking — your last five land here.', null);
+      return lib.emptyState('mic', 'No dictations yet',
+        'Hold your keys in any app and start talking. What you say shows up here.', null);
     }
-    return '<ul class="list" data-recent>' + recentItemsHtml(lib, entries) + '</ul>';
-  }
-
-  function recentItemsHtml(lib, entries) {
-    var esc = lib.esc;
-    var icon = lib.icon;
-    return entries.map(function (recent) {
-      return '<li class="list-item">'
-        + '<div class="list-main">'
-        + '<p class="list-title clamp-2" lang="' + esc(recent.lang) + '">'
-        + esc(recent.text) + '</p>'
+    return '<ul class="list" data-recent>' + entries.map(function (entry) {
+      return '<li class="list-item' + (newId && entry.id === newId ? ' is-new' : '') + '">'
+        + '<div>'
+        + '<p class="list-title clamp-2" lang="' + esc(entry.lang) + '">' + esc(entry.text) + '</p>'
         + '<p class="list-meta">'
-        + '<span>' + esc(recent.app.label) + '</span><span aria-hidden="true">·</span>'
-        + '<time datetime="' + esc(recent.at) + '">' + esc(recent.relative) + '</time>'
-        + '<span aria-hidden="true">·</span>'
-        + '<span class="num">' + recent.words + ' words</span>'
-        + lib.langBadge(recent.lang)
+        + '<time datetime="' + esc(entry.at) + '">' + esc(entry.relative || lib.when(entry.at)) + '</time>'
+        + (entry.app && entry.app.label ? '<span>' + esc(entry.app.label) + '</span>' : '')
+        + '<span>' + lib.count(entry.words || 0, 'word', 'words') + '</span>'
         + '</p>'
         + '</div>'
-        + '<div class="list-actions">'
-        + '<button type="button" class="btn-icon" aria-label="Copy this dictation">'
-        + icon('copy') + '</button>'
-        + '</div>'
+        + '<button type="button" class="btn-icon" data-action="copy" aria-label="Copy">'
+        + lib.icon('copy') + '</button>'
         + '</li>';
-    }).join('');
+    }).join('') + '</ul>';
   }
 
   return {
@@ -183,130 +71,51 @@
     html: function (ctx, d) {
       var lib = ctx.lib;
       var esc = lib.esc;
-      var icon = lib.icon;
-
-      var selected = d.microphones.filter(function (mic) {
-        return mic.deviceId === d.selectedDeviceId;
-      })[0];
-
-      var status = STATUS[d.model.status] || ['', d.model.status];
+      var live = Boolean(ctx.bridge && ctx.bridge.history);
+      var mic = d.microphones.filter(function (m) { return m.deviceId === d.selectedDeviceId; })[0];
+      var languages = d.languages.filter(function (l) { return l.enabled; })
+        .map(function (l) { return l.code; });
 
       return ''
-        + '<header class="page-head">'
+        + '<div class="stage"><canvas data-dots role="img" aria-label="Words dictated today"></canvas></div>'
+
+        + '<section class="say">'
         + '<div>'
-        + '<h1 class="page-title">Dictation</h1>'
-        + '<p class="page-sub">Hold the hotkey, speak, release. The cleaned-up text'
-        + ' appears at the caret in whatever you were using.</p>'
+        + '<h1 class="page-title"><span class="visually-hidden" data-words>0</span> <span data-headline>'
+        + headlineHtml(esc, 'words today') + '</span></h1>'
+        + '<div class="chord"><span>Hold</span><span class="chord" data-chord>' + lib.chordHtml(d.hotkey.chord)
+        + '</span><span>and talk, in any app</span></div>'
         + '</div>'
-        + '<div class="page-actions">'
-        + '<button type="button" class="btn is-primary on-accent" data-test-run>' + icon('play')
-        + '<span>Test your setup</span></button>'
-        + '</div>'
-        + '</header>'
-
-        + '<div data-test-notice aria-live="polite"></div>'
-
-        + '<div class="grid is-2">'
-
-        /* Real <kbd> elements rather than styled spans: it is the correct
-           element for a key cap and it reads correctly to a screen reader. */
-        + '<section class="card">'
-        + '<div class="card-head"><h2 class="card-title">Hotkey</h2></div>'
-        + '<div class="chord" data-chord>' + chordHtml(esc, d.hotkey.chord) + '</div>'
-        + '<p class="chord-hint" data-chord-hint>' + esc(chordHintText(TAP_CANCEL_MS)) + '</p>'
+        + '<button type="button" class="btn is-primary is-large" data-test-run>Try it</button>'
         + '</section>'
 
-        + '<section class="card">'
-        + '<div class="card-head">'
-        + '<h2 class="card-title">Microphone</h2>'
-        + '<span class="card-meta" data-level-peak>Peak ' + Math.round(d.inputLevel.peak * 100) + '%</span>'
+        + '<div class="home-notices" aria-live="polite">'
+        + '<div data-model-notice></div>'
+        + '<div data-test-notice></div>'
         + '</div>'
-        + '<div class="stack">'
-        + '<div class="field">'
-        + '<label class="field-label" for="mic">Input device</label>'
-        + '<select class="select" id="mic" data-mic-select>'
-        + d.microphones.map(function (mic) {
-            return micOptionHtml(esc, mic, d.selectedDeviceId);
-          }).join('')
-        + '</select>'
-        + '<p class="field-hint" data-mic-hint>' + esc(selected && selected.note
-            ? selected.note
-            : 'Wideband capture at 16 kHz, which is what the model expects.') + '</p>'
-        + '<div data-mic-error aria-live="polite"></div>'
-        + '</div>'
-        /* Bars scale on transform, never height, so the live meter in #18 can
-           run at 30Hz without laying out a frame. */
-        + '<div>'
-        + '<div class="meter" data-meter role="img" aria-label="Input level meter">'
-        + d.inputLevel.bars.map(function () { return '<span class="meter-bar"></span>'; }).join('')
-        + '</div>'
-        + '<div class="meter-scale"><span>Silent</span><span>Speaking</span></div>'
-        + '</div>'
-        + '<div><button type="button" class="btn" data-mic-check>' + icon('mic')
-        + '<span data-mic-check-label>Check microphone</span></button></div>'
-        + '</div>'
+
+        + '<section class="facts" aria-label="Status">'
+        + factHtml(esc, 'state', MIC_IDLE)
+        + factHtml(esc, 'mic', live ? ['Microphone', ''] : micFact(lib, mic && mic.label, languages))
+        + factHtml(esc, 'privacy', privacyFact(true))
         + '</section>'
 
-        + '</div>'
-
-        + '<div class="grid is-2">'
-
-        + '<section class="card">'
-        + '<div class="card-head">'
-        + '<h2 class="card-title">Languages</h2>'
-        + '<span class="card-meta">Auto-detect</span>'
-        + '</div>'
-        + '<div class="chip-group" data-langs>'
-        + d.languages.map(function (language) {
-            return '<button type="button" class="chip" aria-pressed="'
-              + (language.enabled ? 'true' : 'false') + '" lang="' + esc(language.code) + '">'
-              + esc(language.native) + '</button>';
-          }).join('')
-        + '</div>'
-        + '<p class="card-note" data-detect-note>Auto-detect is on. Flowstate works out the language of'
-        + ' each dictation. Enabling fewer languages does not make detection faster.</p>'
-        + '</section>'
-
-        + '<section class="card">'
-        + '<div class="card-head">'
-        + '<h2 class="card-title">Speech model</h2>'
-        + '<span class="badge ' + status[0] + '" data-model-badge>' + esc(status[1]) + '</span>'
-        + '</div>'
-        + '<div class="rows" data-model-rows>' + modelRows(lib, d.model) + '</div>'
-        + '<div data-model-notice aria-live="polite"></div>'
-        + '</section>'
-
-        + '</div>'
-
-        + '<div class="grid">'
-        + '<section class="card is-flush">'
-        + '<div class="card-head">'
-        + '<h2 class="card-title">Recent dictations</h2>'
-        + '<span class="card-meta">Click to copy</span>'
-        + '</div>'
-        + '<div data-recent-wrap>' + recentListHtml(lib, d.recent) + '</div>'
-        + '</section>'
-        + '</div>';
+        + '<section>'
+        + '<div class="section-head"><h2 class="section-title">Recent</h2>'
+        + '<a class="btn is-quiet" href="#/history">See all</a></div>'
+        + '<div data-recent-wrap>' + (live ? '' : recentHtml(lib, d.recent.slice(0, RECENT))) + '</div>'
+        + '</section>';
     },
 
-    /* The bar levels are set through the CSSOM rather than written as style
-       attributes, so the renderer's Content-Security-Policy has no reason to
-       allow inline styles for a value that changes 30 times a second. */
     mount: function (root, ctx, d) {
       var lib = ctx.lib;
       var esc = lib.esc;
-      var icon = lib.icon;
-      var bars = root.querySelectorAll('[data-meter] .meter-bar');
-      for (var i = 0; i < bars.length; i++) {
-        bars[i].style.setProperty('--level', String(d.inputLevel.bars[i]));
-      }
-
       var bridge = ctx.bridge;
-      if (!bridge) return function () {};
-
+      var canvas = root.querySelector('[data-dots]');
+      var display = ctx.dots ? ctx.dots.create(canvas) : null;
       var disposed = false;
       var unsubscribers = [];
-      var currentDeviceId = d.selectedDeviceId;
+      var recent = d.recent.slice(0, RECENT);
 
       function on(unsubscribe) {
         if (typeof unsubscribe === 'function') unsubscribers.push(unsubscribe);
@@ -314,289 +123,187 @@
 
       function guarded(fn) {
         return function () {
-          if (disposed) return;
-          fn.apply(null, arguments);
+          if (!disposed) fn.apply(null, arguments);
         };
       }
 
-      /* --- hotkey chord, live -------------------------------------------- */
-
-      function paintChord(chord) {
-        root.querySelector('[data-chord]').innerHTML = chordHtml(esc, chord);
+      function log(error) {
+        if (typeof console !== 'undefined' && console.error) console.error(error);
       }
 
-      /* --- languages, live ------------------------------------------------ */
-
-      function paintLanguages(enabledCodes) {
-        root.querySelector('[data-langs]').innerHTML =
-          languageChipsHtml(esc, lib.langLabel, enabledCodes);
+      function setFact(name, fact) {
+        root.querySelector('[data-fact="' + name + '"]').innerHTML =
+          '<b>' + esc(fact[0]) + '</b><span>' + esc(fact[1]) + '</span>';
       }
 
-      function applyConfig(config) {
-        paintChord(config.hotkey.chord);
-        paintLanguages(config.asr.languages);
-        return config;
+      /* --- the display ---------------------------------------------------- */
+
+      var headline = root.querySelector('[data-headline]');
+      var state = 'idle';
+
+      function setWords(words) {
+        if (display) display.setNumber(words);
+        root.querySelector('[data-words]').textContent = lib.num(words);
+        canvas.setAttribute('aria-label', lib.count(words, 'word', 'words') + ' dictated today');
       }
 
-      /* --- auto-detect note, updated by whatever the session has actually
-         heard: a real dictation (dictation.onResult) or a test run. ---- */
-
-      function paintDetected(lang) {
-        root.querySelector('[data-detect-note]').innerHTML =
-          'Auto-detect is on. The last dictation was detected as <strong>'
-          + esc(lib.langLabel(lang))
-          + '</strong>. Enabling fewer languages does not make detection faster.';
+      function paintState(event) {
+        var next = HEADLINE[event && event.state] ? event.state : 'idle';
+        if (next === state) return;
+        state = next;
+        if (display) display.setMode(DISPLAY[state] || 'number');
+        headline.innerHTML = headlineHtml(esc, HEADLINE[state] || 'words today');
+        setFact('state', state === 'listening' ? MIC_LIVE : MIC_IDLE);
       }
 
-      /* --- microphone list + hint, live ------------------------------------ */
-
-      var micSelect = root.querySelector('[data-mic-select]');
-      var micHint = root.querySelector('[data-mic-hint]');
-      var micError = root.querySelector('[data-mic-error]');
-
-      function paintMics(mics) {
-        micSelect.innerHTML = mics.length === 0
-          ? '<option value="" disabled selected>No microphone found</option>'
-          : mics.map(function (mic) {
-              return micOptionHtml(esc, mic, currentDeviceId);
-            }).join('');
-        if (!mics.some(function (mic) { return mic.deviceId === currentDeviceId; })) {
-          currentDeviceId = mics[0] ? mics[0].deviceId : null;
-          if (micSelect.value !== null) micSelect.value = currentDeviceId;
-        }
-        micHint.textContent = 'Wideband capture at 16 kHz, which is what the model expects.';
+      function refreshWords() {
+        if (!bridge.insights || typeof bridge.insights.summary !== 'function') return;
+        bridge.insights.summary('today').then(guarded(function (summary) {
+          setWords(summary.words.period);
+        })).catch(log);
       }
 
-      /* --- live level meter -------------------------------------------------
+      /* --- recent ---------------------------------------------------------- */
 
-         A fresh, honest buffer: it starts flat rather than keeping the
-         fixture's waveform on screen once real capture begins, because that
-         waveform belongs to nobody's actual voice. */
+      var recentWrap = root.querySelector('[data-recent-wrap]');
 
-      var levels = new Array(bars.length).fill(0);
-      var peakEl = root.querySelector('[data-level-peak]');
-
-      var micCheckButton = root.querySelector('[data-mic-check]');
-      var micCheckLabel = root.querySelector('[data-mic-check-label]');
-      var micCheckTimer = null;
-      var checkingMic = false;
-
-      function paintLevels() {
-        var peak = 0;
-        for (var index = 0; index < bars.length; index++) {
-          var level = levels[index];
-          if (level > peak) peak = level;
-          bars[index].style.setProperty('--level', String(level));
-        }
-        peakEl.textContent = checkingMic ? 'Peak ' + Math.round(peak * 100) + '%' : 'Mic off';
-      }
-
-      var offLevel = bridge.micPreview && bridge.micPreview.onLevel
-        ? bridge.micPreview.onLevel(guarded(function (level) {
-            if (!checkingMic) return;
-            levels.shift();
-            levels.push(level);
-            paintLevels();
-          }))
-        : null;
-      on(offLevel);
-
-      var offMicError = bridge.micPreview && bridge.micPreview.onError
-        ? bridge.micPreview.onError(guarded(function (message) {
-            stopMicCheck();
-            micError.innerHTML = '<div class="notice is-danger">' + icon('alert')
-              + '<p>' + esc(message) + '</p></div>';
-          }))
-        : null;
-      on(offMicError);
-
-      function paintMicCheck() {
-        micCheckLabel.textContent = checkingMic ? 'Stop' : 'Check microphone';
-        levels.fill(0);
-        paintLevels();
-      }
-
-      function startMicCheck(deviceId) {
-        if (!bridge.micPreview || typeof bridge.micPreview.start !== 'function') return;
-        micError.innerHTML = '';
-        checkingMic = true;
-        paintMicCheck();
-        clearTimeout(micCheckTimer);
-        micCheckTimer = setTimeout(stopMicCheck, MIC_CHECK_MS);
-        bridge.micPreview.start(deviceId).catch(guarded(function () {
-          /* onError already surfaces the reason through the push channel. */
-          stopMicCheck();
+      function refreshRecent(isNew) {
+        if (!bridge.history || typeof bridge.history.recent !== 'function') return;
+        bridge.history.recent(RECENT).then(guarded(function (entries) {
+          var before = recent[0] && recent[0].id;
+          recent = entries;
+          var first = entries[0] && entries[0].id;
+          recentWrap.innerHTML = recentHtml(lib, entries, isNew && first !== before ? first : null);
+        })).catch(guarded(function (error) {
+          log(error);
+          recentWrap.innerHTML = lib.emptyState('alert', 'Your dictations could not be loaded',
+            lib.ipcErrorMessage(error), null);
         }));
       }
 
-      function stopMicCheck() {
-        clearTimeout(micCheckTimer);
-        micCheckTimer = null;
-        if (!checkingMic) return;
-        checkingMic = false;
-        paintMicCheck();
-        bridge.micPreview.stop().catch(function () {});
-      }
-
-      paintMicCheck();
-      micCheckButton.addEventListener('click', guarded(function () {
-        if (checkingMic) stopMicCheck();
-        else startMicCheck(currentDeviceId);
+      recentWrap.addEventListener('click', guarded(function (event) {
+        var button = event.target.closest('[data-action="copy"]');
+        if (!button) return;
+        var items = recentWrap.querySelectorAll('.list-item');
+        var index = Array.prototype.indexOf.call(items, button.closest('.list-item'));
+        if (recent[index]) void lib.copyText(button, recent[index].text);
       }));
 
-      /* Minimised or covered: nobody is reading the meter, so let go. */
-      var doc = root.ownerDocument;
-      function onVisibilityChange() {
-        if (doc.hidden) stopMicCheck();
+      if (!bridge) {
+        setWords(d.wordsToday || 0);
+        return teardown;
       }
-      doc.addEventListener('visibilitychange', onVisibilityChange);
-      on(function () { doc.removeEventListener('visibilitychange', onVisibilityChange); });
 
-      /* --- speech model card, live ------------------------------------------ */
-
-      var modelBadgeEl = root.querySelector('[data-model-badge]');
-      var modelRowsEl = root.querySelector('[data-model-rows]');
-      var modelNoticeEl = root.querySelector('[data-model-notice]');
-      var latestConfig = null;
-
-      function paintModel(state) {
-        var variant = PHASE_BADGE[state.phase] || ['', state.phase];
-        var label = variant[1];
-        if ((state.phase === 'downloading' || state.phase === 'verifying'
-             || state.phase === 'installing') && Number.isFinite(state.percent)) {
-          label += ' — ' + state.percent + '%';
+      if (bridge.dictation) {
+        if (typeof bridge.dictation.onStateChange === 'function') {
+          on(bridge.dictation.onStateChange(guarded(paintState)));
         }
-        modelBadgeEl.className = 'badge ' + variant[0];
-        modelBadgeEl.textContent = label;
-        modelRowsEl.innerHTML = realModelRows(lib, state, latestConfig);
-        modelNoticeEl.innerHTML = lib.modelNoticeHtml(state);
+        if (display && typeof bridge.dictation.onLevel === 'function') {
+          on(bridge.dictation.onLevel(guarded(display.push)));
+        }
+        if (typeof bridge.dictation.onResult === 'function') {
+          on(bridge.dictation.onResult(guarded(function (result) {
+            refreshWords();
+            refreshRecent(true);
+            /* The words were heard but did not land. The pill is gone in three
+               seconds, so this is where it says why. The text is not lost, it
+               is on the clipboard. */
+            if (result && result.injection && result.injection.ok === false) {
+              showNotice(result.injection.message || 'That could not be pasted.', true);
+            } else showNotice('');
+          })));
+        }
       }
+      refreshWords();
+      refreshRecent(false);
 
-      modelRowsEl.addEventListener('click', guarded(function (event) {
-        var button = event.target.closest('[data-action="redownload"]');
-        if (!button || !bridge.model) return;
-        bridge.model.download().catch(function () {
-          /* model.onProgress carries the failure into the badge/rows. */
-        });
-      }));
-
-      /* --- test your setup --------------------------------------------------- */
+      /* --- try it: five seconds, shown here, never pasted ------------------ */
 
       var testButton = root.querySelector('[data-test-run]');
       var testNotice = root.querySelector('[data-test-notice]');
 
       function showNotice(text, isError) {
-        testNotice.innerHTML = '<div class="notice' + (isError ? ' is-danger' : '') + '">'
-          + icon(isError ? 'alert' : 'check') + '<p>' + esc(text) + '</p></div>';
+        testNotice.innerHTML = text ? lib.notice(text, isError) : '';
       }
 
-      if (testButton && bridge.dictation && typeof bridge.dictation.testRun === 'function') {
+      function setTesting(active) {
+        testButton.disabled = active;
+        testButton.textContent = active ? 'Say something' : 'Try it';
+      }
+
+      if (bridge.dictation && typeof bridge.dictation.testRun === 'function') {
         testButton.addEventListener('click', guarded(function () {
-          testButton.disabled = true;
-          testNotice.innerHTML = '';
+          setTesting(true);
+          showNotice('');
           bridge.dictation.testRun().then(guarded(function (result) {
-            testButton.disabled = false;
-            paintDetected(result.lang);
-            showNotice('Heard: “' + result.text + '” (' + lib.langLabel(result.lang) + ').', false);
+            setTesting(false);
+            showNotice('Heard: "' + result.text + '"');
           }), guarded(function (error) {
-            testButton.disabled = false;
-            showNotice(error && error.message ? error.message : String(error), true);
+            setTesting(false);
+            showNotice(lib.ipcErrorMessage(error), true);
           }));
         }));
       }
 
-      if (bridge.dictation && typeof bridge.dictation.onResult === 'function') {
-        on(bridge.dictation.onResult(guarded(function (result) {
-          if (result && result.lang) paintDetected(result.lang);
-          /* A real dictation that transcribed fine but did not land: named
-             here rather than left to the pill alone, because the pill is
-             gone in three seconds and this is the one place that says why
-             and what to do about it (the text is not lost — it is on the
-             clipboard) until it lands. */
-          if (result && result.injection && result.injection.ok === false) {
-            var reason = result.injection.message || 'The dictation could not be pasted.';
-            showNotice(reason, true);
-          }
-        })));
-      }
+      /* --- speech model: only worth a line when it is not ready ------------ */
 
-      /* --- microphone selection, live ---------------------------------------- */
+      var modelNotice = root.querySelector('[data-model-notice]');
 
-      micSelect.addEventListener('change', guarded(function () {
-        currentDeviceId = micSelect.value;
-        micError.innerHTML = '';
-        if (checkingMic) startMicCheck(currentDeviceId);
-        if (bridge.config && typeof bridge.config.set === 'function') {
-          bridge.config.set({ audio: { deviceId: currentDeviceId } }).catch(function () {
-            /* Geometry-class settings are not worth interrupting the user
-               over; the next config.onChange resolves the real value. */
-          });
-        }
-      }));
-
-      /* --- initial real-data fetch, then live subscriptions ------------------ */
-
-      if (bridge.config && typeof bridge.config.get === 'function') {
-        bridge.config.get().then(guarded(function (config) {
-          latestConfig = config;
-          applyConfig(config);
-          currentDeviceId = config.audio.deviceId
-            || (micSelect.options[0] && micSelect.options[0].value)
-            || null;
-        })).catch(function (error) {
-          if (typeof console !== 'undefined' && console.error) console.error(error);
-        });
-
-        if (typeof bridge.config.onChange === 'function') {
-          on(bridge.config.onChange(guarded(function (config) {
-            latestConfig = config;
-            applyConfig(config);
-            if (config.audio.deviceId !== currentDeviceId) {
-              currentDeviceId = config.audio.deviceId;
-              if (checkingMic) startMicCheck(currentDeviceId);
-            }
-          })));
-        }
-      }
-
-      if (bridge.mics && typeof bridge.mics.list === 'function') {
-        bridge.mics.list().then(guarded(paintMics)).catch(guarded(function (error) {
-          if (typeof console !== 'undefined' && console.error) console.error(error);
-          // Never leave the fixture devices on screen as if they were real.
-          micSelect.innerHTML = '<option value="" disabled selected>No microphone found</option>';
-          micError.innerHTML = '<div class="notice is-danger">' + icon('alert')
-            + '<p>Microphones are unavailable: ' + esc(lib.ipcErrorMessage(error))
-            + '</p></div>';
-        }));
-        if (typeof bridge.mics.onDeviceChange === 'function') {
-          on(bridge.mics.onDeviceChange(guarded(paintMics)));
-        }
+      function paintModel(model) {
+        var busy = DOWNLOADING[model.phase];
+        modelNotice.innerHTML = busy
+          ? '<div class="notice">' + lib.icon('download') + '<p>' + busy
+            + (Number.isFinite(model.percent) ? ', ' + Math.round(model.percent) + '%' : '') + '</p></div>'
+          : lib.modelNoticeHtml(model,
+              '<button type="button" class="btn" data-action="download">Download</button>');
       }
 
       if (bridge.model && typeof bridge.model.status === 'function') {
-        bridge.model.status().then(guarded(paintModel)).catch(function (error) {
-          if (typeof console !== 'undefined' && console.error) console.error(error);
-        });
+        bridge.model.status().then(guarded(paintModel)).catch(log);
         if (typeof bridge.model.onProgress === 'function') {
           on(bridge.model.onProgress(guarded(paintModel)));
         }
+        modelNotice.addEventListener('click', guarded(function (event) {
+          if (!event.target.closest('[data-action="download"]')) return;
+          bridge.model.download().catch(function () {
+            /* onProgress carries the failure into the notice. */
+          });
+        }));
       }
 
-      if (bridge.history && typeof bridge.history.recent === 'function') {
-        bridge.history.recent(5).then(guarded(function (entries) {
-          if (Array.isArray(entries)) {
-            root.querySelector('[data-recent-wrap]').innerHTML = recentListHtml(lib, entries);
-          }
-        })).catch(function () {
-          /* #28 has not landed yet; the fixture rows already on screen stay. */
-        });
+      /* --- shortcut, microphone, languages, cleanup ------------------------ */
+
+      var config = null;
+      var mics = [];
+
+      function paintConfig() {
+        if (!config) return;
+        root.querySelector('[data-chord]').innerHTML = lib.chordHtml(config.hotkey.chord);
+        var chosen = mics.filter(function (m) { return m.deviceId === config.audio.deviceId; })[0];
+        setFact('mic', micFact(lib, chosen && chosen.label, config.asr.languages));
+        setFact('privacy', privacyFact(Boolean(config.llm && config.llm.enabled
+          && config.llm.apiKeyConfigured !== false)));
       }
 
-      return function teardown() {
-        stopMicCheck();
+      if (bridge.config && typeof bridge.config.get === 'function') {
+        var gotConfig = guarded(function (next) { config = next; paintConfig(); });
+        bridge.config.get().then(gotConfig).catch(log);
+        if (typeof bridge.config.onChange === 'function') on(bridge.config.onChange(gotConfig));
+      }
+
+      if (bridge.mics && typeof bridge.mics.list === 'function') {
+        var gotMics = guarded(function (list) { mics = list; paintConfig(); });
+        bridge.mics.list().then(gotMics).catch(log);
+        if (typeof bridge.mics.onDeviceChange === 'function') on(bridge.mics.onDeviceChange(gotMics));
+      }
+
+      function teardown() {
         disposed = true;
-        for (var index = 0; index < unsubscribers.length; index++) unsubscribers[index]();
-      };
+        if (display) display.destroy();
+        for (var i = 0; i < unsubscribers.length; i++) unsubscribers[i]();
+      }
+
+      return teardown;
     }
   };
 });

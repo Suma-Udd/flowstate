@@ -678,6 +678,15 @@ test('dictation.testRun delegates to the test runner and results broadcast to ev
   h.bridge.dispose();
 });
 
+test('the state and loudness of a dictation reach every window', () => {
+  const h = mount();
+  h.bridge.notifyDictationState('listening');
+  assert.deepEqual(h.windowSender.sent.at(-1), [CHANNELS.dictationStateChanged, { state: 'listening' }]);
+  h.bridge.notifyDictationLevel(0.4);
+  assert.deepEqual(h.windowSender.sent.at(-1), [CHANNELS.dictationLevel, 0.4]);
+  h.bridge.dispose();
+});
+
 test('hotkey rebind persists an accepted chord and reports rejection reasons', async () => {
   const h = mount();
   const sender = new FakeSender(4);

@@ -31,6 +31,10 @@ Downloaded on first run together with the speech model.
 
 libuiohook is licensed under the GNU Lesser General Public License, version 3 or later. It is compiled into the native module `uiohook-napi.node`, which Flowstate ships as a separate file, `resources\app.asar.unpacked\node_modules\uiohook-napi\...`, next to the app and not inside its archive. You can replace that file with a build of your own, made from the libuiohook and uiohook-napi sources linked above. A copy of the LGPL is at https://www.gnu.org/licenses/lgpl-3.0.html.
 
+## Fonts
+
+**Geist**, copyright The Geist Project Authors, and **Doto**, copyright The Doto Project Authors. Both are licensed under the SIL Open Font License 1.1. The font files and their full license texts are in `src/renderer/fonts`.
+
 ## Build tools (not shipped)
 
 electron-builder (MIT) and @electron/rebuild (MIT) are used to build the installer. They are development dependencies and are not part of the installed app.

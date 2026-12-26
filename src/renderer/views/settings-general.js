@@ -1,16 +1,12 @@
 /* ==========================================================================
-   Settings · General
+   Settings, General: shortcut, microphone, languages, look.
 
-   Grouped rows, one label and one control per line. There is no
-   Save button anywhere in Flowstate — everything persists the moment it changes,
-   which is why no row has a dirty state to show.
+   There is no Save button anywhere in Flowstate. Everything persists the moment
+   it changes, which is why no row has a dirty state to show.
 
-   Issue #19 wires every row in this file to #17's real channels: the shortcut
-   through a live hold-and-release rebind capture, the microphone list through
-   `mics.list()`/`onDeviceChange`, the language chips as real toggles (#18
-   deliberately left them read-only — this issue is what makes them live), and
-   the cleanup toggle through `llm.enabled`, and filler removal through the
-   prompt-level `llm.removeFillers` preference.
+   The microphone test is the only thing in the main window that opens the
+   microphone, and only between Test and Stop. An open microphone drops a
+   Bluetooth headset to call quality, so it also stops by itself.
    ========================================================================== */
 
 (function (root, factory) {
@@ -21,52 +17,33 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var THEME_OPTIONS = [
-    { key: 'light', label: 'Light' },
-    { key: 'dark', label: 'Dark' },
-    { key: 'system', label: 'System' }
-  ];
-
+  var THEMES = [['dark', 'Dark'], ['light', 'Light'], ['system', 'Windows']];
   var ALL_LANGUAGES = ['en', 'de', 'el'];
+  var METER_BARS = 48;
+  var MIC_CHECK_MS = 15000;
+  var SHORTCUT_HINT = 'Hold to talk, let go to paste.';
 
-  /* Mirrors dictation.js: config.hotkey.chord stores uiohook's canonical
-     "Meta" (src/main/hotkey.js's KEY_CODES has no "Win"), but the key cap
-     should say what is printed on the keyboard. */
-  var KEY_LABEL = { Meta: 'Win' };
-  function keyLabel(key) { return KEY_LABEL[key] || key; }
-
-  function chordHtml(esc, chord) {
-    return chord.map(function (key) {
-      return '<kbd class="kbd">' + esc(keyLabel(key)) + '</kbd>';
-    }).join(' <span aria-hidden="true">+</span> ');
-  }
-
-  function micOptionHtml(esc, mic, selectedDeviceId) {
-    return '<option value="' + esc(mic.deviceId) + '"'
-      + (mic.deviceId === selectedDeviceId ? ' selected' : '') + '>'
-      + esc(mic.label) + (mic.isDefault ? ' — system default' : '')
-      + '</option>';
-  }
-
-  var PROVIDER_LABEL = { deepseek: 'DeepSeek', openai: 'OpenAI', groq: 'Groq', openrouter: 'OpenRouter', custom: 'your custom provider' };
-  function providerLabel(id) { return PROVIDER_LABEL[id] || id; }
-
-  /* Cleanup is switched on but there is no key to reach the provider with: a
-     real, derivable state (config.llm.apiKeyConfigured), not a guess at
-     whether the network happens to be up. Until a key is saved, every
-     transcript is pasted exactly as heard, which is a fine way to work. */
-  function cleanupNoticeHtml(esc, icon, provider) {
-    return '<div class="notice">' + icon('info')
-      + '<p>No ' + esc(provider) + ' key yet, so transcripts are pasted exactly as heard.'
-      + ' Add a key below to get punctuation and filler removal.</p></div>';
-  }
-
-  function languageChipsHtml(esc, langLabel, enabledCodes) {
-    return ALL_LANGUAGES.map(function (code) {
-      var enabled = enabledCodes.indexOf(code) !== -1;
-      return '<button type="button" class="chip" aria-pressed="' + (enabled ? 'true' : 'false')
-        + '" lang="' + esc(code) + '">' + esc(langLabel(code)) + '</button>';
+  function micOptionsHtml(esc, mics, selectedId) {
+    if (mics.length === 0) return '<option value="" disabled selected>No microphone found</option>';
+    return mics.map(function (mic) {
+      return '<option value="' + esc(mic.deviceId) + '"'
+        + (mic.deviceId === selectedId ? ' selected' : '') + '>'
+        + esc(mic.label) + (mic.isDefault ? ' (Windows default)' : '') + '</option>';
     }).join('');
+  }
+
+  function languageChipsHtml(lib, enabled) {
+    return ALL_LANGUAGES.map(function (code) {
+      return '<button type="button" class="chip" aria-pressed="' + (enabled.indexOf(code) !== -1)
+        + '" lang="' + code + '">' + lib.esc(lib.langLabel(code)) + '</button>';
+    }).join('');
+  }
+
+  function meterHtml() {
+    var bars = '';
+    for (var i = 0; i < METER_BARS; i++) bars += '<span class="meter-bar"></span>';
+    return '<div class="row-wide meter" data-meter role="img" aria-label="How loud your microphone hears you" hidden>'
+      + bars + '</div>';
   }
 
   return {
@@ -75,367 +52,284 @@
     html: function (ctx, s) {
       var lib = ctx.lib;
       var esc = lib.esc;
-      var icon = lib.icon;
-      var row = lib.row;
       var g = s.general;
 
-      var shortcut = ''
-        + '<div class="row" data-shortcut-row>'
-        + '<div class="row-main">'
-        + '<p class="row-label">Shortcut</p>'
-        + '<div class="chord" data-chord>' + chordHtml(esc, g.hotkey.chord) + '</div>'
-        + '<p class="row-hint" data-shortcut-hint aria-live="polite">' + esc(g.hotkey.hint) + '</p>'
-        + '</div>'
-        + '<div class="row-action">'
-        + '<button type="button" class="btn" data-action="change-shortcut">' + icon('pencil')
-        + '<span data-shortcut-btn-label>Change</span></button>'
-        + '</div>'
-        + '</div>';
-
-      var mic = ''
-        + '<div class="row" data-mic-row>'
-        + '<div class="row-main">'
-        + '<p class="row-label">Microphone</p>'
-        + '<p class="row-hint" data-mic-hint>' + esc(g.microphone.hint) + '</p>'
-        + '<div data-mic-error aria-live="polite"></div>'
-        + '</div>'
-        + '<div class="row-action">'
-        + '<label class="visually-hidden" for="mic">Microphone</label>'
-        + '<select class="select" id="mic" data-mic-select>'
-        + '<option selected>' + esc(g.microphone.selectedLabel) + '</option>'
-        + '</select>'
-        + '</div>'
-        + '</div>';
-
-      var dictation = shortcut + mic
-        + row('Dictation languages', null, g.languages.hint,
-            '<div class="chip-group" data-langs>' + languageChipsHtml(esc, lib.langLabel, g.languages.enabled)
-            + '</div>');
-
-      var c = g.cleanup;
-      var apiKeyMissing = c.enabled && c.apiKeyConfigured === false;
-      var cleanup = row('Clean up transcripts',
-          esc(c.provider) + ' · ' + lib.num(c.timeoutMs)
-          + ' ms hard timeout · skip under ' + c.skipUnderWords + ' words',
-          c.hint,
-          '<label class="visually-hidden" for="cleanup">Clean up transcripts</label>'
-          + lib.toggle('cleanup', 'Clean up transcripts', c.enabled))
-        + '<div class="row-notice" data-cleanup-notice aria-live="polite">'
-        + (apiKeyMissing ? cleanupNoticeHtml(esc, icon, c.provider) : '')
-        + '</div>';
-      var fillers = row('Remove filler words', null, g.fillers.hint,
-          '<label class="visually-hidden" for="fillers">Remove filler words</label>'
-          + lib.toggle(
-            'fillers',
-            'Remove filler words',
-            g.fillers.removeFillers
-          ));
-
-      /* Light / Dark / System as radio inputs behind labels: one arrow-key group,
-         correct semantics, and no JS needed for the control itself. The mode comes
-         from the shell, which took it from main — never from the fixture, because
-         this row is real. */
-      var appearance = row('Theme', null,
-        'System follows Windows live — changing the OS theme re-themes Flowstate'
-        + ' without a restart.',
-        '<div class="segmented" role="radiogroup" aria-label="Theme" data-theme-group>'
-          + THEME_OPTIONS.map(function (option) {
-              return '<label><input type="radio" name="theme" class="visually-hidden"'
-                + ' value="' + option.key + '"'
-                + (option.key === ctx.theme.mode ? ' checked' : '') + '>'
-                + esc(option.label) + '</label>';
-            }).join('')
-          + '</div>');
-
-      return ''
-        + '<header class="page-head">'
-        + '<div>'
-        + '<h1 class="page-title">Settings</h1>'
-        + '<p class="page-sub">Everything here persists immediately. There is no Save'
-        + ' button because there is nothing to save.</p>'
-        + '</div>'
-        + '</header>'
-
+      return lib.pageHead('Settings', 'Changes save on their own.')
         + ctx.tabs('/settings/general')
+        + '<section class="rows" aria-label="General">'
 
-        + '<div class="stack is-loose">'
-        + '<section><h2 class="group-label">Dictation</h2>'
-        + '<div class="card is-flush"><div class="rows">' + dictation + '</div></div></section>'
-        + '<section><h2 class="group-label">Cleanup</h2>'
-        + '<div class="card is-flush"><div class="rows">' + cleanup + fillers + '</div></div>'
-        + '<div class="card" data-provider-card><div class="card-head"><h2 class="card-title">Cleanup service</h2></div>'
-        + '<div data-provider-slot>' + (ctx.views && ctx.views['cleanup-provider'] ? ctx.views['cleanup-provider'].shell() : '') + '</div>'
-        + '</div></section>'
-        + '<section><h2 class="group-label">Appearance</h2>'
-        + '<div class="card is-flush"><div class="rows">' + appearance + '</div></div></section>'
-        + '</div>';
+        + '<div class="row">'
+        + '<div class="row-main"><p class="row-label">Shortcut</p>'
+        + '<p class="row-hint" data-shortcut-hint aria-live="polite">' + SHORTCUT_HINT + '</p></div>'
+        + '<div class="row-action"><div class="chord" data-chord>' + lib.chordHtml(g.hotkey.chord) + '</div>'
+        + '<button type="button" class="btn" data-action="change-shortcut">'
+        + '<span data-shortcut-btn-label>Change</span></button></div>'
+        + '</div>'
+
+        + '<div class="row">'
+        + '<div class="row-main"><p class="row-label">Microphone</p>'
+        + '<p class="row-hint">Off unless you\'re dictating or testing it here.</p></div>'
+        + '<div class="row-action">'
+        + '<select class="select" aria-label="Microphone" data-mic-select>'
+        + '<option selected>' + esc(g.microphone.selectedLabel) + '</option></select>'
+        + '<button type="button" class="btn" data-mic-check><span data-mic-check-label>Test</span></button>'
+        + '</div>'
+        + meterHtml()
+        + '<div class="row-wide" data-mic-error aria-live="polite"></div>'
+        + '</div>'
+
+        + lib.row('Languages', null, 'Flowstate works out which one you\'re speaking.',
+            '<div class="chip-group" data-langs>' + languageChipsHtml(lib, g.languages.enabled) + '</div>')
+
+        /* Radio inputs behind labels: one arrow-key group with the right
+           semantics. The mode comes from the shell, which took it from main. */
+        + lib.row('Look', null, 'Dark, light, or whatever Windows uses.',
+            '<div class="segmented" role="radiogroup" aria-label="Look" data-theme-group>'
+            + THEMES.map(function (theme) {
+                return '<label><input type="radio" name="theme" class="visually-hidden" value="' + theme[0] + '"'
+                  + (theme[0] === ctx.theme.mode ? ' checked' : '') + '>' + theme[1] + '</label>';
+              }).join('')
+            + '<span class="glide" aria-hidden="true"></span></div>')
+        + '</section>';
     },
 
     mount: function (root, ctx) {
       var lib = ctx.lib;
       var esc = lib.esc;
-
-      var group = root.querySelector('[data-theme-group]');
-
-      function onThemeChange(event) {
-        var input = event.target;
-        if (!input || input.name !== 'theme') return;
-        /* If the write fails, the shell restores the mode it had, so the control
-           must stop claiming the one that did not stick. */
-        ctx.setTheme(input.value).catch(function (error) {
-          var actual = group.querySelector(
-            'input[value="' + (root.ownerDocument.documentElement.getAttribute('data-theme-mode') || 'system') + '"]');
-          if (actual) actual.checked = true;
-          if (typeof console !== 'undefined' && console.error) console.error(error);
-        });
-      }
-      group.addEventListener('change', onThemeChange);
-
       var bridge = ctx.bridge;
-      var unsubscribers = [group ? function () { group.removeEventListener('change', onThemeChange); } : null];
+      var doc = root.ownerDocument;
       var disposed = false;
+      var unsubscribers = [];
 
       function on(unsubscribe) {
         if (typeof unsubscribe === 'function') unsubscribers.push(unsubscribe);
       }
+
       function guarded(fn) {
         return function () {
-          if (disposed) return;
-          fn.apply(null, arguments);
+          if (!disposed) fn.apply(null, arguments);
         };
       }
 
-      if (!bridge) {
-        return function teardown() {
-          disposed = true;
-          for (var i = 0; i < unsubscribers.length; i++) if (unsubscribers[i]) unsubscribers[i]();
-        };
+      function log(error) {
+        if (typeof console !== 'undefined' && console.error) console.error(error);
       }
 
-      /* --- shortcut: live chord + rebind capture --------------------------- */
+      /* --- look ------------------------------------------------------------ */
+
+      var themeGroup = root.querySelector('[data-theme-group]');
+      themeGroup.addEventListener('change', guarded(function (event) {
+        if (event.target.name !== 'theme') return;
+        ctx.setTheme(event.target.value).catch(function (error) {
+          // The shell went back to the old look, so the control has to as well.
+          var mode = doc.documentElement.getAttribute('data-theme-mode') || 'system';
+          var actual = themeGroup.querySelector('input[value="' + mode + '"]');
+          if (actual) actual.checked = true;
+          log(error);
+        });
+      }));
+
+      if (!bridge) return function teardown() { disposed = true; };
+
+      /* --- shortcut -------------------------------------------------------- */
 
       var shortcutHint = root.querySelector('[data-shortcut-hint]');
       var shortcutButton = root.querySelector('[data-action="change-shortcut"]');
-      var shortcutButtonLabel = root.querySelector('[data-shortcut-btn-label]');
+      var shortcutLabel = root.querySelector('[data-shortcut-btn-label]');
       var chordEl = root.querySelector('[data-chord]');
-      var defaultHint = 'Hold to talk. A tap under 300 ms cancels silently.';
       var rebinding = false;
 
-      function paintChord(chord) {
-        chordEl.innerHTML = chordHtml(esc, chord);
-      }
-
-      function setRebinding(active) {
+      function setRebinding(active, problem) {
         rebinding = active;
-        shortcutButtonLabel.textContent = active ? 'Cancel' : 'Change';
-        shortcutHint.textContent = active
-          ? 'Press your new shortcut, or Escape to cancel.'
-          : defaultHint;
-        shortcutHint.classList.remove('is-danger');
+        shortcutLabel.textContent = active ? 'Cancel' : 'Change';
+        shortcutHint.textContent = problem
+          || (active ? 'Hold the keys you want, then let go.' : SHORTCUT_HINT);
+        shortcutHint.className = 'row-hint' + (problem ? ' is-danger' : '');
       }
 
-      function showRebindError(reason) {
-        shortcutHint.textContent = reason;
-        shortcutHint.classList.add('is-danger');
+      function cancelRebind() {
+        if (typeof bridge.hotkey.cancelRebind === 'function') bridge.hotkey.cancelRebind().catch(log);
+        setRebinding(false);
       }
 
-      if (bridge.hotkey && shortcutButton) {
+      if (bridge.hotkey && typeof bridge.hotkey.startRebind === 'function') {
         if (typeof bridge.hotkey.onRebindResult === 'function') {
           on(bridge.hotkey.onRebindResult(guarded(function (result) {
-            setRebinding(false);
-            if (result.status === 'accepted') {
-              paintChord(result.chord);
-            } else if (result.status === 'rejected') {
-              showRebindError(result.reason || 'That shortcut could not be used.');
-            }
-            // 'cancelled': silently return to the previous chord and hint.
+            var rejected = result.status === 'rejected';
+            setRebinding(false, rejected ? result.reason || 'Those keys can\'t be used.' : '');
+            if (result.status === 'accepted') chordEl.innerHTML = lib.chordHtml(result.chord);
           })));
         }
 
         shortcutButton.addEventListener('click', guarded(function () {
-          if (rebinding) {
-            if (typeof bridge.hotkey.cancelRebind === 'function') {
-              bridge.hotkey.cancelRebind().catch(function () {});
-            }
-            setRebinding(false);
-            return;
-          }
-          if (typeof bridge.hotkey.startRebind !== 'function') return;
-          bridge.hotkey.startRebind().then(guarded(function () {
-            setRebinding(true);
-          }), guarded(function (error) {
-            showRebindError(error && error.message ? error.message : String(error));
-          }));
+          if (rebinding) { cancelRebind(); return; }
+          bridge.hotkey.startRebind().then(guarded(function () { setRebinding(true); }),
+            guarded(function (error) { setRebinding(false, lib.ipcErrorMessage(error)); }));
         }));
 
         var onKeydown = guarded(function (event) {
-          if (rebinding && event.key === 'Escape') {
-            if (typeof bridge.hotkey.cancelRebind === 'function') {
-              bridge.hotkey.cancelRebind().catch(function () {});
-            }
-            setRebinding(false);
-          }
+          if (rebinding && event.key === 'Escape') cancelRebind();
         });
-        root.ownerDocument.addEventListener('keydown', onKeydown);
-        on(function () { root.ownerDocument.removeEventListener('keydown', onKeydown); });
+        doc.addEventListener('keydown', onKeydown);
+        on(function () {
+          doc.removeEventListener('keydown', onKeydown);
+          if (rebinding) cancelRebind();
+        });
       }
 
-      /* --- microphone list + selection, live ------------------------------- */
+      /* --- microphone ------------------------------------------------------ */
 
       var micSelect = root.querySelector('[data-mic-select]');
-      var micHint = root.querySelector('[data-mic-hint]');
       var micError = root.querySelector('[data-mic-error]');
-      var currentDeviceId = null;
+      var micButton = root.querySelector('[data-mic-check]');
+      var micLabel = root.querySelector('[data-mic-check-label]');
+      var meter = root.querySelector('[data-meter]');
+      var bars = root.querySelectorAll('[data-meter] .meter-bar');
+      var levels = new Array(bars.length).fill(0);
+      var deviceId = null;
+      var micTimer = null;
+      var checking = false;
+
+      function paintLevels() {
+        // Through the CSSOM: the page's policy allows no style attributes.
+        for (var i = 0; i < bars.length; i++) bars[i].style.setProperty('--level', String(Math.max(0.06, levels[i])));
+      }
+
+      function showChecking(active) {
+        checking = active;
+        micLabel.textContent = active ? 'Stop' : 'Test';
+        meter.hidden = !active;
+        levels.fill(0);
+        paintLevels();
+      }
+
+      function startMicCheck() {
+        if (!bridge.micPreview || typeof bridge.micPreview.start !== 'function') return;
+        micError.innerHTML = '';
+        showChecking(true);
+        clearTimeout(micTimer);
+        micTimer = setTimeout(stopMicCheck, MIC_CHECK_MS);
+        // A failure also arrives through onError, which has the reason.
+        bridge.micPreview.start(deviceId).catch(guarded(stopMicCheck));
+      }
+
+      function stopMicCheck() {
+        clearTimeout(micTimer);
+        if (!checking) return;
+        showChecking(false);
+        bridge.micPreview.stop().catch(log);
+      }
 
       function paintMics(mics) {
-        micSelect.innerHTML = mics.length === 0
-          ? '<option value="" disabled selected>No microphone found</option>'
-          : mics.map(function (m) {
-              return micOptionHtml(esc, m, currentDeviceId);
-            }).join('');
-        if (!mics.some(function (m) { return m.deviceId === currentDeviceId; })) {
-          currentDeviceId = mics[0] ? mics[0].deviceId : null;
-          if (currentDeviceId !== null) micSelect.value = currentDeviceId;
+        if (mics.length && !mics.some(function (mic) { return mic.deviceId === deviceId; })) {
+          deviceId = mics[0].deviceId;
         }
-        var selected = mics.filter(function (m) { return m.deviceId === currentDeviceId; })[0];
-        micHint.textContent = selected && selected.note
-          ? selected.note
-          : 'Bluetooth headsets drop to the narrowband hands-free profile when the mic opens.';
+        micSelect.innerHTML = micOptionsHtml(esc, mics, deviceId);
       }
 
-      if (micSelect) {
-        micSelect.addEventListener('change', guarded(function () {
-          currentDeviceId = micSelect.value;
-          if (bridge.config && typeof bridge.config.set === 'function') {
-            bridge.config.set({ audio: { deviceId: currentDeviceId } }).catch(function () {
-              /* The next config.onChange resolves the real value. */
-            });
-          }
-        }));
-
-        if (bridge.mics && typeof bridge.mics.list === 'function') {
-          bridge.mics.list().then(guarded(paintMics)).catch(guarded(function (error) {
-            if (typeof console !== 'undefined' && console.error) console.error(error);
-            // Never leave the fixture device on screen as if it were real.
-            micSelect.innerHTML = '<option value="" disabled selected>No microphone found</option>';
-            if (micError) {
-              micError.innerHTML = '<div class="notice is-danger">' + lib.icon('alert')
-                + '<p>Microphones are unavailable: '
-                + esc(lib.ipcErrorMessage(error)) + '</p></div>';
-            }
-          }));
-          if (typeof bridge.mics.onDeviceChange === 'function') {
-            on(bridge.mics.onDeviceChange(guarded(paintMics)));
-          }
+      if (bridge.micPreview) {
+        if (typeof bridge.micPreview.onLevel === 'function') {
+          on(bridge.micPreview.onLevel(guarded(function (level) {
+            if (!checking) return;
+            levels.shift();
+            levels.push(level);
+            paintLevels();
+          })));
         }
-      }
-
-      /* --- language chips, live toggles ------------------------------------- */
-
-      var langsEl = root.querySelector('[data-langs]');
-      var latestLanguages = ALL_LANGUAGES.slice();
-
-      function paintLanguages(enabledCodes) {
-        latestLanguages = enabledCodes.slice();
-        langsEl.innerHTML = languageChipsHtml(esc, lib.langLabel, enabledCodes);
-      }
-
-      if (langsEl) {
-        langsEl.addEventListener('click', guarded(function (event) {
-          var chip = event.target.closest('.chip');
-          if (!chip || !bridge.config || typeof bridge.config.set !== 'function') return;
-          var code = chip.getAttribute('lang');
-          var previous = latestLanguages.slice();
-          var enabled = previous.indexOf(code) !== -1;
-          var next = enabled
-            ? previous.filter(function (c) { return c !== code; })
-            : previous.concat([code]);
-          // Auto-detect needs at least one enabled language; the control simply
-          // refuses the click rather than sending a patch the server would
-          // reject anyway.
-          if (next.length === 0) return;
-          paintLanguages(next);
-          bridge.config.set({ asr: { languages: next } }).catch(guarded(function () {
-            paintLanguages(previous);
-          }));
-        }));
-      }
-
-      /* --- cleanup toggle, live --------------------------------------------- */
-
-      var cleanupToggle = root.querySelector('#cleanup');
-      var fillerToggle = root.querySelector('#fillers');
-      var cleanupNoticeEl = root.querySelector('[data-cleanup-notice]');
-
-      function paintCleanupNotice(llm) {
-        if (!cleanupNoticeEl) return;
-        cleanupNoticeEl.innerHTML = (llm.enabled && llm.apiKeyConfigured === false)
-          ? cleanupNoticeHtml(esc, lib.icon, providerLabel(llm.provider))
-          : '';
-      }
-
-      if (cleanupToggle) {
-        cleanupToggle.addEventListener('change', guarded(function () {
-          var checked = cleanupToggle.checked;
-          if (bridge.config && typeof bridge.config.set === 'function') {
-            bridge.config.set({ llm: { enabled: checked } }).catch(guarded(function () {
-              cleanupToggle.checked = !checked;
-            }));
-          }
-        }));
-      }
-      if (fillerToggle) {
-        fillerToggle.addEventListener('change', guarded(function () {
-          var checked = fillerToggle.checked;
-          if (bridge.config && typeof bridge.config.set === 'function') {
-            bridge.config.set({ llm: { removeFillers: checked } }).catch(guarded(function () {
-              fillerToggle.checked = !checked;
-            }));
-          }
-        }));
-      }
-
-      /* --- initial real-data fetch, then live subscriptions ------------------ */
-
-      if (bridge.config && typeof bridge.config.get === 'function') {
-        bridge.config.get().then(guarded(function (config) {
-          paintChord(config.hotkey.chord);
-          paintLanguages(config.asr.languages);
-          if (cleanupToggle) cleanupToggle.checked = config.llm.enabled;
-          if (fillerToggle) fillerToggle.checked = config.llm.removeFillers;
-          paintCleanupNotice(config.llm);
-          currentDeviceId = config.audio.deviceId
-            || (micSelect && micSelect.options[0] && micSelect.options[0].value)
-            || null;
-          if (micSelect && micSelect.value !== null) micSelect.value = currentDeviceId;
-        })).catch(function (error) {
-          if (typeof console !== 'undefined' && console.error) console.error(error);
-        });
-
-        if (typeof bridge.config.onChange === 'function') {
-          on(bridge.config.onChange(guarded(function (config) {
-            if (!rebinding) paintChord(config.hotkey.chord);
-            paintLanguages(config.asr.languages);
-            if (cleanupToggle) cleanupToggle.checked = config.llm.enabled;
-            if (fillerToggle) fillerToggle.checked = config.llm.removeFillers;
-            paintCleanupNotice(config.llm);
+        if (typeof bridge.micPreview.onError === 'function') {
+          on(bridge.micPreview.onError(guarded(function (message) {
+            stopMicCheck();
+            micError.innerHTML = lib.notice(message, true);
           })));
         }
       }
 
-      /* --- cleanup service: provider, key, Test -------------------------- */
+      micButton.addEventListener('click', guarded(function () {
+        if (checking) stopMicCheck();
+        else startMicCheck();
+      }));
 
-      var providerForm = ctx.views && ctx.views['cleanup-provider'];
-      var providerSlot = root.querySelector('[data-provider-slot]');
-      if (providerForm && providerSlot) {
-        on(providerForm.mount(providerSlot, ctx, {
-          onChange: guarded(function (llm) { paintCleanupNotice(llm); })
+      micSelect.addEventListener('change', guarded(function () {
+        deviceId = micSelect.value;
+        micError.innerHTML = '';
+        if (checking) startMicCheck();
+        if (bridge.config && typeof bridge.config.set === 'function') {
+          bridge.config.set({ audio: { deviceId: deviceId } }).catch(log);
+        }
+      }));
+
+      // Minimised or covered: nobody is looking at the bars, so let go.
+      function onVisibilityChange() {
+        if (doc.hidden) stopMicCheck();
+      }
+      doc.addEventListener('visibilitychange', onVisibilityChange);
+      on(function () { doc.removeEventListener('visibilitychange', onVisibilityChange); });
+
+      if (bridge.mics && typeof bridge.mics.list === 'function') {
+        bridge.mics.list().then(guarded(paintMics)).catch(guarded(function (error) {
+          log(error);
+          paintMics([]);
+          micError.innerHTML = lib.notice(lib.ipcErrorMessage(error), true);
         }));
+        if (typeof bridge.mics.onDeviceChange === 'function') {
+          on(bridge.mics.onDeviceChange(guarded(paintMics)));
+        }
+      }
+
+      /* --- languages ------------------------------------------------------- */
+
+      var langsEl = root.querySelector('[data-langs]');
+      var languages = ALL_LANGUAGES.slice();
+
+      /* Changes the chips that are there instead of replacing them, so they
+         fade and keep keyboard focus. */
+      function paintLanguages(enabled) {
+        languages = enabled.slice();
+        var chips = langsEl.querySelectorAll ? langsEl.querySelectorAll('.chip') : [];
+        for (var i = 0; i < chips.length; i++) {
+          chips[i].setAttribute('aria-pressed', String(enabled.indexOf(chips[i].getAttribute('lang')) !== -1));
+        }
+      }
+
+      langsEl.addEventListener('click', guarded(function (event) {
+        var chip = event.target.closest('.chip');
+        if (!chip || !bridge.config) return;
+        var code = chip.getAttribute('lang');
+        var before = languages;
+        var next = before.indexOf(code) === -1
+          ? before.concat([code])
+          : before.filter(function (c) { return c !== code; });
+        if (next.length === 0) {
+          lib.toast(doc, 'Keep at least one language on');
+          return;
+        }
+        paintLanguages(next);
+        bridge.config.set({ asr: { languages: next } }).catch(guarded(function () { paintLanguages(before); }));
+      }));
+
+      /* --- what is saved --------------------------------------------------- */
+
+      function paintConfig(config) {
+        if (!rebinding) chordEl.innerHTML = lib.chordHtml(config.hotkey.chord);
+        paintLanguages(config.asr.languages);
+        var saved = config.audio.deviceId || (micSelect.options[0] && micSelect.options[0].value) || null;
+        if (saved === deviceId) return;
+        deviceId = saved;
+        micSelect.value = saved;
+        if (checking) startMicCheck();
+      }
+
+      if (bridge.config && typeof bridge.config.get === 'function') {
+        bridge.config.get().then(guarded(paintConfig)).catch(log);
+        if (typeof bridge.config.onChange === 'function') {
+          on(bridge.config.onChange(guarded(paintConfig)));
+        }
       }
 
       return function teardown() {
+        stopMicCheck();
         disposed = true;
-        for (var i = 0; i < unsubscribers.length; i++) if (unsubscribers[i]) unsubscribers[i]();
+        for (var i = 0; i < unsubscribers.length; i++) unsubscribers[i]();
       };
     }
   };

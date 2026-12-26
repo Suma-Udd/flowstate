@@ -13,7 +13,7 @@ Flowstate is a free, open-source voice dictation app for Windows, an open-source
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dictation-dark.png">
-    <img alt="The Flowstate window showing the hotkey, microphone level and speech model" src="docs/screenshots/dictation-light.png" width="860">
+    <img alt="The Flowstate window showing the words dictated today and the shortcut" src="docs/screenshots/dictation-light.png" width="860">
   </picture>
 </p>
 
@@ -40,13 +40,13 @@ Click in any text field, in any app. **Hold Ctrl + Win**, speak, then **let go**
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.png">
-    <img alt="Flowstate settings: shortcut, microphone, languages and cleanup" src="docs/screenshots/settings-light.png" width="860">
+    <img alt="Flowstate settings: shortcut, microphone, languages and look" src="docs/screenshots/settings-light.png" width="860">
   </picture>
 </p>
 
 ## Cleanup (optional)
 
-By default Flowstate pastes exactly what it heard. For better punctuation, casing and no "um" or "uh", add a key for any service that speaks the OpenAI chat format. Pick a provider in **Settings, General** or in the first-run setup, paste a key, press **Test**.
+By default Flowstate pastes exactly what it heard. For better punctuation, casing and no "um" or "uh", add a key for any service that speaks the OpenAI chat format. Pick a provider in **Settings, Cleanup** or in the first-run setup, paste a key, press **Test it**.
 
 | Provider | Where to get a key |
 |---|---|
@@ -80,7 +80,7 @@ Be honest about the limits:
 
 ## Updates
 
-Flowstate checks GitHub for a new version shortly after it starts and every few hours. When there is one, a card appears with what changed. **Update and restart** downloads the installer, verifies it, installs it quietly and starts Flowstate again. **Later** hides it. You can also press **Check for updates** in Settings, About.
+Flowstate checks GitHub for a new version shortly after it starts and every few hours. When there is one, a card appears with what changed. **Update** downloads the installer, verifies it, installs it quietly and starts Flowstate again. **Later** hides it. You can also press **Check now** in Settings, More.
 
 Updates are verified two ways before anything runs: a SHA-256 checksum and an Ed25519 signature that only the maintainer can make. See [SECURITY.md](SECURITY.md).
 
@@ -94,11 +94,11 @@ Updates are verified two ways before anything runs: a SHA-256 checksum and an Ed
 
 **The shortcut does nothing, or Windows reacts to it.** Another program may use the same keys. Pick a different shortcut in Settings, General, **Change**.
 
-**The first run is stuck downloading.** The model is about 490 MB. If it fails, press **Try again** in the setup or **Re-download** on the Dictation screen. A firewall or a proxy that blocks github.com will stop it.
+**The first run is stuck downloading.** The model is about 490 MB. If it fails, press **Try again** in the setup or **Download again** in Settings, App. A firewall or a proxy that blocks github.com will stop it.
 
 **Antivirus complains.** Flowstate uses a global keyboard hook to detect the shortcut, which some antivirus tools flag. The code is all in this repository.
 
-**Where are the logs?** `%APPDATA%\flowstate\logs`. **Settings, About** has Copy diagnostics, which never includes your key.
+**Where are the logs?** `%APPDATA%\flowstate\logs`. **Settings, More** has Copy report, which never includes your key.
 
 **Start fresh.** Quit Flowstate and delete `%APPDATA%\flowstate`. The speech model lives in `%LOCALAPPDATA%\flowstate\models`.
 

@@ -5,7 +5,12 @@ All notable changes to Flowstate. The format follows [Keep a Changelog](https://
 ## [Unreleased]
 
 ### Changed
-- The Dictation screen no longer opens the microphone by itself. The level meter now runs only when you press Check microphone, and stops after 15 seconds, when you leave the screen or when the window is minimised. Bluetooth headsets keep their normal sound quality while the screen is open.
+- A new look for every screen, the recording pill, the setup and the update card: black, white and grey with one red dot, larger type, and motion between screens. It follows the reduced motion setting in Windows.
+- Home shows the words you dictated today in a dot display that turns into your voice while you talk.
+- Four screens in a bar at the top: Home, History, Dictionary and Settings. Snippets, Scratchpad and Insights are under Settings, More.
+- Settings has four tabs: General, Cleanup, App and More.
+- Deleting a dictation can be undone.
+- Nothing opens the microphone just because a screen is open. The level meter now runs only when you press Test in Settings, General, and stops after 15 seconds, when you leave the screen or when the window is minimised. Bluetooth headsets keep their normal sound quality while the screen is open.
 
 ### Fixed
 - When Windows refuses the microphone, Flowstate tries again with a freshly opened one while the keys are held, instead of losing the dictation at the first refusal.
