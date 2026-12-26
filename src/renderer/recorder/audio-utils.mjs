@@ -257,3 +257,24 @@ export function createPrerollRing(maxSamples) {
     },
   };
 }
+
+export function mediaErrorMessage(error) {
+  if (error?.name === 'NotAllowedError') {
+    // Chromium says "Permission denied by system" (or "System Permissions
+    // prevented access ...") when Windows refused the microphone, and plain
+    // "Permission denied" when the app's own permission check did.
+    return /system/i.test(error.message)
+      ? 'Windows blocked the microphone. Try again.'
+      : 'Flowstate was refused the microphone. Restart it.';
+  }
+  if (error?.name === 'NotFoundError') {
+    return 'No microphone is available.';
+  }
+  if (error?.name === 'OverconstrainedError') {
+    return 'The configured microphone is not available.';
+  }
+  if (error?.name === 'NotReadableError') {
+    return 'The microphone could not be opened.';
+  }
+  return error?.message || String(error);
+}

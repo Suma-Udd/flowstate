@@ -90,7 +90,7 @@ Updates are verified two ways before anything runs: a SHA-256 checksum and an Ed
 
 **Nothing is pasted.** Flowstate pastes with Ctrl+V into the window that was in front. Windows does not let a normal app paste into an app running as administrator. Run the other app normally, or Flowstate as administrator. When a paste cannot land, your text stays on the clipboard.
 
-**"Microphone permission was denied".** Open Windows Settings, Privacy and security, Microphone, and allow microphone access for desktop apps.
+**"Windows blocked the microphone" or "Microphone permission was denied".** When you dictate, Flowstate tries again a few times while you hold the keys. If it still fails, open Windows Settings, Privacy and security, Microphone, and check that desktop apps may use the microphone. If they may, try once more, then restart Flowstate. The exact reason is in the log (see "Where are the logs?" below).
 
 **The shortcut does nothing, or Windows reacts to it.** Another program may use the same keys. Pick a different shortcut in Settings, General, **Change**.
 
