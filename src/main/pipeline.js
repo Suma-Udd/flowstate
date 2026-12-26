@@ -1,6 +1,7 @@
 'use strict';
 
 const { normaliseExecutable } = require('../shared/app-quirks');
+const { CODING_WORDS, EDITORS, TERMINALS } = require('../shared/coding-words');
 
 const WORD_PATTERN = /[\p{L}\p{N}]+/gu;
 const WORD_BOUNDARY_CLASS = '\\p{L}\\p{N}';
@@ -374,6 +375,45 @@ function repairDictionary(
   });
 }
 
+// A web address, path or name such as github.com, @types/node or my_sql is
+// already exact, so only words that stand on their own are touched.
+const BEFORE_CODING_WORD = '(?<![\\p{L}\\p{N}_./\\\\@:#-])';
+const AFTER_CODING_WORD = '(?![\\p{L}\\p{N}_/\\\\@:+#-]|\\.[\\p{L}\\p{N}])';
+
+// Longer phrases first, so "postgres q l" is not taken for "Postgres".
+const CODING_PATTERNS = CODING_WORDS
+  .flatMap(({ term, heard, heardInCode }) => [
+    ...[term, ...heard].map((phrase) => ({ term, phrase, onlyInCode: false })),
+    ...heardInCode.map((phrase) => ({ term, phrase, onlyInCode: true })),
+  ])
+  .sort((left, right) => right.phrase.length - left.phrase.length)
+  .map(({ term, phrase, onlyInCode }) => ({
+    term,
+    onlyInCode,
+    pattern: new RegExp(
+      BEFORE_CODING_WORD
+        + phrase.split(' ').map(escapeRegExp).join('[\\s-]+')
+        + AFTER_CODING_WORD,
+      'giu'
+    ),
+  }));
+
+/*
+ * Writes programming words the way they are spelled. In a terminal a command
+ * is case-sensitive ("npm install typescript"), so only terms that are
+ * lower case anyway are used there.
+ */
+function fixCodingWords(text, { executable } = {}) {
+  const app = normaliseExecutable(executable);
+  const inTerminal = TERMINALS.has(app);
+  const inCode = inTerminal || EDITORS.has(app);
+  return CODING_PATTERNS
+    .filter(({ term, onlyInCode }) => (
+      (inCode || !onlyInCode) && (!inTerminal || term === term.toLowerCase())
+    ))
+    .reduce((current, { term, pattern }) => current.replace(pattern, () => term), text);
+}
+
 async function runPipeline({
   rawText,
   snippets = [],
@@ -389,9 +429,18 @@ async function runPipeline({
     throw new TypeError('Pipeline cleanup must be a function.');
   }
 
-  const snippetResult = expandSnippets(rawText, snippets, {
-    executable: target?.exe ?? target?.imagePath,
-  });
+  const executable = target?.exe ?? target?.imagePath;
+  const heardSnippets = expandSnippets(rawText, snippets, { executable });
+  const fixedSnippets = expandSnippets(
+    fixCodingWords(rawText, { executable }),
+    snippets,
+    { executable }
+  );
+  // A trigger the user saved the way it is heard ("git hub link") must keep
+  // working, so the corrected text is used only when it loses no snippet.
+  const snippetResult = fixedSnippets.matches.length >= heardSnippets.matches.length
+    ? fixedSnippets
+    : heardSnippets;
   const cleanupResult = await cleanup(snippetResult.text, {
     dictionaryTerms,
     language,
@@ -429,6 +478,7 @@ async function runPipeline({
 
 module.exports = {
   expandSnippets,
+  fixCodingWords,
   levenshtein,
   repairDictionary,
   runPipeline,

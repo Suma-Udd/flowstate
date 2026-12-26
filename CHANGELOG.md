@@ -4,6 +4,10 @@ All notable changes to Flowstate. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+- Flowstate knows common programming words. "pie torch", "type script" and "git hub" come out as PyTorch, TypeScript and GitHub, with no key and no download. In a terminal, commands keep their lower case.
+- With a cleanup key, cleanup may also repair a misheard technical term when it sounds like what was said.
+
 ### Changed
 - New speech model: Cohere Transcribe 2 Nano replaces NVIDIA Parakeet. It makes fewer mistakes and understands whispering far better. It still runs on your PC and your audio still never leaves it. After the update Flowstate downloads the new model once, about 520 MB, and then removes the old one.
 - Quiet speech is made louder before it is recognised, and nothing is cut out as silence any more.
