@@ -2,6 +2,12 @@
 
 All notable changes to Flowstate. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- When Windows refuses the microphone, Flowstate tries again with a freshly opened one while the keys are held, instead of losing the dictation at the first refusal.
+- The message now says whether Windows or Flowstate refused the microphone, and the log file records the exact reason.
+
 ## [0.1.0]
 
 First public release.

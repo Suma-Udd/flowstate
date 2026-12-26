@@ -581,6 +581,7 @@ function createDictationController({
     session.committed = true;
     showSessionPill(session);
     if (session.captureReady) void finishSession(session);
+    else recorder.giveUpRetrying?.();
   }
 
   function pushAmplitude(value) {

@@ -35,6 +35,11 @@ contextBridge.exposeInMainWorld(
     amplitude: (value) => ipcRenderer.send('recorder:amplitude', value),
     complete: (pcm, metadata) =>
       ipcRenderer.send('recorder:complete', { pcm, metadata }),
-    error: (message) => ipcRenderer.send('recorder:error', String(message)),
+    // `cause` is the browser's own error: main logs it, and uses its name to
+    // decide whether a fresh microphone is worth trying.
+    error: (message, cause) => ipcRenderer.send('recorder:error', String(message), {
+      name: String(cause?.name ?? ''),
+      message: String(cause?.message ?? ''),
+    }),
   })
 );
