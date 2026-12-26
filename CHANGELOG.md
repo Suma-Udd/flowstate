@@ -2,6 +2,14 @@
 
 All notable changes to Flowstate. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- New speech model: Cohere Transcribe 2 Nano replaces NVIDIA Parakeet. It makes fewer mistakes and understands whispering far better. It still runs on your PC and your audio still never leaves it. After the update Flowstate downloads the new model once, about 520 MB, and then removes the old one.
+- Quiet speech is made louder before it is recognised, and nothing is cut out as silence any more.
+- Flowstate now recognises only the languages it lists in Settings: English, German and Greek. The old model also wrote down other languages, without cleanup.
+- Dictionary terms no longer steer the speech model, because the new one cannot take them. A name heard as separate words ("flow state") is now joined to your spelling, and "sounds like" hints work as before.
+
 ## [0.1.0]
 
 First public release.

@@ -46,7 +46,7 @@ test('the pre-schema #08 config upgrades cleanly to schema v1', async (t) => {
   assert.equal(migrated.version, CURRENT_CONFIG_VERSION);
   assert.deepEqual(migrated.hotkey, legacy.hotkey);
   assert.deepEqual(migrated.audio, legacy.audio);
-  assert.deepEqual(migrated.asr, { ...legacy.asr, hotwords: true });
+  assert.deepEqual(migrated.asr, legacy.asr);
   assert.deepEqual(migrated.llm, {
     ...legacy.llm,
     baseUrl: '',

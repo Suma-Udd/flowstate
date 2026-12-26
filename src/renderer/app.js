@@ -326,7 +326,7 @@
     function paintLiveStatus() {
       if (!latestModel) return;
       var status = MODEL_STATUS[latestModel.phase] || 'missing';
-      var name = 'Parakeet TDT 0.6B v3';
+      var name = 'Cohere Transcribe 2 Nano';
       var detail = 'int8';
       if (status === 'loading' && Number.isFinite(latestModel.percent)) {
         detail = 'downloading ' + Math.round(latestModel.percent) + '%';

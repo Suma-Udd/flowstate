@@ -102,13 +102,13 @@
     "lastDetectedAt": "2026-07-26T16:38:12+02:00"
   },
   "model": {
-    "name": "Parakeet TDT 0.6B v3",
+    "name": "Cohere Transcribe 2 Nano",
     "quantisation": "int8",
     "sizeMb": 642,
     "status": "loaded",
     "coldLoadMs": 1840,
     "unloadAfterMinutes": 15,
-    "location": "%APPDATA%\\flowstate\\models\\parakeet-tdt-0.6b-v3-int8"
+    "location": "%APPDATA%\\flowstate\\models\\cohere-transcribe-2.0-nano-int8"
   },
   "today": {
     "dictations": 4,

@@ -23,7 +23,7 @@
   "dependencies": {
     "better-sqlite3": "13.0.1",
     "koffi": "3.1.2",
-    "sherpa-onnx-node": "1.13.4",
+    "sherpa-onnx-node": "2.0.4",
     "uiohook-napi": "1.5.5"
   },
   "author": "Sumayer",
@@ -89,6 +89,6 @@
     "url": "https://github.com/Suma-Udd/flowstate/issues"
   },
   "optionalDependencies": {
-    "sherpa-onnx-win-x64": "1.13.4"
+    "sherpa-onnx-win-x64": "2.0.4"
   }
 }

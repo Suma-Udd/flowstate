@@ -14,11 +14,6 @@ function modelsDirectoryFromArgs(argv = process.argv) {
     : undefined;
 }
 
-// argv[3] is '0' when the asr.hotwords switch is off; anything else keeps them.
-function hotwordsEnabledFromArgs(argv = process.argv) {
-  return argv[3] !== '0';
-}
-
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -27,8 +22,6 @@ function createWorkerRuntime({
   port,
   loadEngine = () => createAsrEngine({
     modelsDirectory: modelsDirectoryFromArgs(),
-    hotwords: hotwordsEnabledFromArgs(),
-    onWarning: (message) => console.warn(`Flowstate ASR: ${message}`),
   }),
   onFatal = () => {
     setImmediate(() => process.exit(1));
@@ -59,7 +52,7 @@ function createWorkerRuntime({
       const result = await engine.transcribe({
         pcm: request.pcm,
         hintLang: request.hintLang,
-        hotwords: request.hotwords,
+        languages: request.languages,
       });
       port.postMessage({
         type: 'result',
@@ -129,6 +122,5 @@ if (parentPort) {
 
 module.exports = {
   createWorkerRuntime,
-  hotwordsEnabledFromArgs,
   modelsDirectoryFromArgs,
 };

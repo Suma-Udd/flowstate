@@ -172,6 +172,46 @@ function wordSpans(text) {
   }));
 }
 
+// Only a run of plain words separated by spaces or hyphens can be one name that
+// was heard in pieces; a comma or a full stop between them means it is not.
+const SPLIT_TERM_GAP = /^[\s\u2010-\u2015-]+$/u;
+const MIN_SPLIT_TERM_LENGTH = 5;
+const MAX_SPLIT_TERM_WORDS = 4;
+
+/*
+ * The recogniser does not know the dictionary, so it often writes a name as
+ * the ordinary words it sounds like: "flow state" for "Flowstate". The letters
+ * are all there, so putting them back together needs no guessing.
+ */
+function joinSplitTerm(text, { id, term }) {
+  const canonical = term.trim();
+  const wanted = comparable(canonical);
+  if (wanted.length < MIN_SPLIT_TERM_LENGTH || phraseTokens(canonical).length > 1) {
+    return { text, corrections: [] };
+  }
+
+  const spans = wordSpans(text);
+  const corrections = [];
+  let joined = '';
+  let cursor = 0;
+  for (let first = 0; first < spans.length; first += 1) {
+    const longest = Math.min(spans.length, first + MAX_SPLIT_TERM_WORDS);
+    for (let last = first + 1; last < longest; last += 1) {
+      if (!SPLIT_TERM_GAP.test(text.slice(spans[last - 1].end, spans[last].start))) break;
+      const source = text.slice(spans[first].start, spans[last].end);
+      if (comparable(source) !== wanted) continue;
+      joined += text.slice(cursor, spans[first].start) + canonical;
+      cursor = spans[last].end;
+      corrections.push(Object.freeze({
+        id: id ?? null, term: canonical, from: source, to: canonical,
+      }));
+      first = last;
+      break;
+    }
+  }
+  return { text: joined + text.slice(cursor), corrections };
+}
+
 function activeDictionaryTerms(dictionaryTerms, language) {
   if (!Array.isArray(dictionaryTerms)) return [];
   return dictionaryTerms.filter((entry) => {
@@ -315,7 +355,9 @@ function repairDictionary(
   let repaired = text;
   const corrections = [];
   for (const entry of activeDictionaryTerms(dictionaryTerms, language)) {
-    const result = repairOneTerm(repaired, {
+    const joined = joinSplitTerm(repaired, entry);
+    corrections.push(...joined.corrections);
+    const result = repairOneTerm(joined.text, {
       id: entry.id,
       term: entry.term,
       soundsLike: entry.soundsLike,

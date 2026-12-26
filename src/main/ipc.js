@@ -152,7 +152,7 @@ function validateConfigPatch(patch) {
 
   if ('asr' in patch) {
     requirePlainObject(patch.asr, 'asr');
-    requireKnownKeys(patch.asr, ['languages', 'unloadAfterMinutes', 'hotwords'], 'asr');
+    requireKnownKeys(patch.asr, ['languages', 'unloadAfterMinutes'], 'asr');
     result.asr = {};
     if ('languages' in patch.asr) {
       const languages = patch.asr.languages;
@@ -166,12 +166,6 @@ function validateConfigPatch(patch) {
         throw new TypeError('asr.languages must contain unique supported language codes.');
       }
       result.asr.languages = languages.slice();
-    }
-    if ('hotwords' in patch.asr) {
-      if (typeof patch.asr.hotwords !== 'boolean') {
-        throw new TypeError('asr.hotwords must be a boolean.');
-      }
-      result.asr.hotwords = patch.asr.hotwords;
     }
     if ('unloadAfterMinutes' in patch.asr) {
       result.asr.unloadAfterMinutes = requireInteger(

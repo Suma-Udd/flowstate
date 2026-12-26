@@ -44,7 +44,7 @@
     error: ['is-danger', 'Error']
   };
 
-  var MODEL_DISPLAY = { name: 'Parakeet TDT 0.6B v3', quantisation: 'int8' };
+  var MODEL_DISPLAY = { name: 'Cohere Transcribe 2 Nano', quantisation: 'int8' };
 
   return {
     fixture: 'settings',

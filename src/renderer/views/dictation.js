@@ -56,7 +56,7 @@
   /* Static, correct facts about the one model this app ships — not a
      statistic, so a constant is honest here. size/location come from the
      model manager at runtime. */
-  var MODEL_DISPLAY = { name: 'Parakeet TDT 0.6B v3', quantisation: 'int8' };
+  var MODEL_DISPLAY = { name: 'Cohere Transcribe 2 Nano', quantisation: 'int8' };
 
   function chordHtml(esc, chord) {
     return chord.map(function (key) {

@@ -20,7 +20,6 @@ const {
 } = require('electron');
 const { uIOhook } = require('uiohook-napi');
 const { createAsrWorkerManager } = require('./asr-worker');
-const { buildStreamHotwords } = require('../worker/hotwords');
 const { createAutostartManager } = require('./autostart');
 const { createConfigStore } = require('./config');
 const { createDictionaryStore } = require('./dict-store');
@@ -180,12 +179,8 @@ function startWorker(modelsDirectory) {
   workerManager = createAsrWorkerManager({
     fork: (...args) => utilityProcess.fork(...args),
     workerPath,
-    workerArgs: [modelsDirectory, configStore.get().asr.hotwords === false ? '0' : '1'],
-    getHotwords: () => (
-      configStore.get().asr.hotwords === false
-        ? ''
-        : buildStreamHotwords(dictionaryStore?.list() ?? [])
-    ),
+    workerArgs: [modelsDirectory],
+    getLanguages: () => configStore.get().asr.languages,
     getUnloadAfterMs: () => configStore.get().asr.unloadAfterMinutes * 60_000,
     onStateChange: ({ status, error }) => {
       if (status === 'ready') {
