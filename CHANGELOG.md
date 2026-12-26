@@ -4,6 +4,10 @@ All notable changes to Flowstate. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+- Flowstate knows common programming words. "pie torch", "type script" and "git hub" come out as PyTorch, TypeScript and GitHub, with no key and no download. In a terminal, commands keep their lower case.
+- With a cleanup key, cleanup may also repair a misheard technical term when it sounds like what was said.
+
 ### Changed
 - The Dictation screen no longer opens the microphone by itself. The level meter now runs only when you press Check microphone, and stops after 15 seconds, when you leave the screen or when the window is minimised. Bluetooth headsets keep their normal sound quality while the screen is open.
 

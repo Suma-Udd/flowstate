@@ -32,6 +32,7 @@ Click in any text field, in any app. **Hold Ctrl + Win**, speak, then **let go**
 - A quick tap on the keys does nothing, so you never paste by accident.
 - You can change the shortcut in Settings, or in the setup.
 - **Dictionary**: teach it names and jargon it should always spell right.
+- **Coding words**: PyTorch, TypeScript, kubectl and about 50 more are spelled right without teaching it.
 - **Snippets**: say a trigger phrase and get a longer text, such as an email signature.
 - **History**: every dictation is searchable and can be pasted again.
 - **Scratchpad**: a small notepad that you can dictate straight into.

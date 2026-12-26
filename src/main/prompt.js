@@ -118,6 +118,7 @@ function promptSections({
     '',
     'SCOPE — THESE ARE THE ONLY ALLOWED CHANGES:',
     '- Fix obvious grammar and apply the target-app formatting rules below.',
+    '- Fix a misheard technical term only when it sounds like what is written and the sentence makes it certain.',
     removeFillers
       ? '- Remove speech fillers and false starts only when their removal does not change meaning.'
       : '- Preserve filler words and false starts; the user has disabled filler removal.',

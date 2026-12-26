@@ -1,5 +1,7 @@
 'use strict';
 
+const { CODING_WORDS } = require('../shared/coding-words');
+
 /**
  * The last line of defence for gate G3's zero-invention rule. The prompt
  * tells the model to edit, never to answer, but G3 dictation #26 showed it
@@ -102,6 +104,33 @@ function dictionaryWords(terms) {
   return terms.flatMap((entry) => words(typeof entry === 'string' ? entry : entry?.term ?? ''));
 }
 
+// Cleanup may repair a coding word it recognised by sound ("pie torched" ->
+// "PyTorch"), but only when something close to it was really said, so a term
+// from an answered question still counts as invented.
+const MAX_HEARD_WORDS = 3;
+const CODING_VOCABULARY = new Map();
+for (const { term, heard, heardInCode } of CODING_WORDS) {
+  const spellings = [term, ...heard, ...heardInCode].map((phrase) => words(phrase).join(''));
+  for (const part of words(term)) {
+    CODING_VOCABULARY.set(part, [...(CODING_VOCABULARY.get(part) ?? []), ...spellings]);
+  }
+}
+
+function soundsLikeCodingWord(word, source) {
+  const spellings = CODING_VOCABULARY.get(word);
+  if (!spellings) return false;
+  return source.some((_, first) => {
+    let heard = '';
+    for (const spoken of source.slice(first, first + MAX_HEARD_WORDS)) {
+      heard += spoken;
+      if (spellings.some((spelling) => (
+        withinEdits(spelling, heard, Math.floor(spelling.length / 4))
+      ))) return true;
+    }
+    return false;
+  });
+}
+
 function checkCleanup(rawText, cleanedText, { dictionaryTerms = [] } = {}) {
   const source = words(rawText);
   const output = words(cleanedText);
@@ -143,7 +172,8 @@ function checkCleanup(rawText, cleanedText, { dictionaryTerms = [] } = {}) {
     vocabulary.has(word)
     || joinedSet.has(word)
     || joined.some((pair) => withinEdits(word, pair, 1))
-    || source.some((spoken) => withinEdits(word, spoken) || sharesStem(word, spoken));
+    || source.some((spoken) => withinEdits(word, spoken) || sharesStem(word, spoken))
+    || soundsLikeCodingWord(word, source);
   const unsaid = output.filter((word) => !said(word));
   if ((output.length - unsaid.length) / output.length < MIN_SHARED_WORDS) {
     return { ok: false, reason: 'words-changed', words: unique(unsaid), ...detail };
