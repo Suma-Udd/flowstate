@@ -37,12 +37,11 @@ jobs:
         shell: pwsh
         run: |
           gh release download v0.2.0 -p Flowstate-Setup.exe -D old
-          Start-Process old/Flowstate-Setup.exe -ArgumentList '/S'
-          $dir = Join-Path $env:LOCALAPPDATA 'Programs\flowstate'
-          for ($i = 0; $i -lt 60 -and -not (Get-Process Flowstate -ErrorAction SilentlyContinue); $i++) { Start-Sleep 2 }
-          Start-Sleep 8
+          Start-Process old/Flowstate-Setup.exe -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Flowstate'
+          Start-Process "$dir\Flowstate.exe"
+          Start-Sleep 12
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Select-Object DisplayName, DisplayVersion, UninstallString | Format-List
-          $dir = Split-Path (Get-Process Flowstate | Select-Object -First 1).Path
           Write-Host "Installed in $dir"
           Get-Process Flowstate | Stop-Process -Force
           Start-Sleep 2
