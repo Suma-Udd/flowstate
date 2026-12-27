@@ -280,7 +280,7 @@
      useful in a stack trace, not on a screen. A real mics.list() failure
      (Windows privacy settings, a missing device) reaches a notice through
      exactly this path, so every such notice reads the reason a real service
-     gave, not Electron's own plumbing wrapped around it. */
+     gave, not the plumbing wrapped around it. */
   function ipcErrorMessage(error) {
     var text = error && error.message ? error.message : String(error);
     return text

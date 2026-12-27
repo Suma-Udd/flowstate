@@ -176,7 +176,7 @@ test('cleanup enabled without an API key is named, not silently skipped', () => 
   assert.match(SETTINGS_CLEANUP_JS, /data-cleanup-notice/);
 });
 
-test('an invoke() rejection is shown as the reason, not Electron\'s own plumbing', () => {
+test('an invoke() rejection is shown as the reason, not the plumbing around it', () => {
   // A real mics.list() rejection reaches these notices as ipcRenderer.invoke()
   // wraps it: "Error invoking remote method 'channel': Error: <reason>".
   // Found by looking at tools/shoot-states.mjs's own captured screenshot,

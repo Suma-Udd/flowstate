@@ -66,22 +66,63 @@ jobs:
           node scripts/set-version.mjs $env:VERSION
           git config user.name 'Sumayer'
           git config user.email '192648348+Suma-Udd@users.noreply.github.com'
-          git add package.json package-lock.json
+          git add package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock
           git commit -m "Release v$env:VERSION"
           if ($LASTEXITCODE -ne 0) { throw 'Nothing to commit: is this version already set?' }
 
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: windows-build-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: windows-build-
+
       - run: npm ci
       - run: npm test
+      - run: npm run test:core
 
       - name: Build the installer
         run: npm run dist
 
       - name: Check the build needs nothing a clean Windows lacks
-        run: node scripts/check-native-imports.cjs release/win-unpacked
+        run: node scripts/check-native-imports.cjs dist/app
 
       - name: Smoke test the installer
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/windows-smoke.ps1 -Installer release/Flowstate-Setup.exe -Work "$env:RUNNER_TEMP\smoke"
+
+      # Not for a release: the pull request already went through it, and it
+      # downloads the speech model.
+      - name: Update from the last Electron version, then dictate
+        if: ${{ github.event_name == 'pull_request' }}
+        shell: pwsh
+        run: |
+          gh release download v0.2.0 -p Flowstate-Setup.exe -D "$env:RUNNER_TEMP\old"
+          powershell -ExecutionPolicy Bypass -File scripts/windows-e2e.ps1 -Old "$env:RUNNER_TEMP\old\Flowstate-Setup.exe" -Installer release/Flowstate-Setup.exe -Work "$env:RUNNER_TEMP\e2e"
+          if ($LASTEXITCODE -ne 0) { throw 'The real-use test failed.' }
+
+      - name: Print small pictures
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem "$env:RUNNER_TEMP\e2e\*.png" | ForEach-Object {
+            $image = [Drawing.Image]::FromFile($_.FullName)
+            $small = New-Object Drawing.Bitmap $image, ([int]($image.Width * .7)), ([int]($image.Height * .7))
+            $stream = New-Object IO.MemoryStream
+            $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
+            Write-Host "PICTURE $($_.BaseName) $([Convert]::ToBase64String($stream.ToArray()))"
+          }
+
+      - name: Keep the pictures of the real-use test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-use-pictures
+          path: ${{ runner.temp }}\e2e\*.png
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Capture UI screenshots
         continue-on-error: true

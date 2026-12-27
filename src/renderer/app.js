@@ -130,7 +130,7 @@
    *   lib      FlowLib — icons, escaping, formatting
    *   views    { name: { html(ctx, data), mount?(root, ctx, data) } }
    *   dots     FlowDots, the dot display on Home
-   *   bridge   window.flow, the preload bridge. Optional: without it the shell
+   *   bridge   window.flow, from src-tauri/src/bridge.js. Optional: without it the shell
    *            still renders its chrome and says why the data is missing,
    *            which is what a review build opened in a browser looks like.
    *   location a { hash } object; window.location by default
@@ -171,9 +171,8 @@
 
     /* --- theme ---------------------------------------------------------
 
-       main owns the theme: it holds the mode in config, drives
-       nativeTheme.themeSource, and resolves system mode to a concrete
-       light/dark. The renderer only ever stamps what main tells it, so the
+       The app owns the theme: it holds the mode in config and resolves system
+       mode to a concrete light/dark. The page only stamps what it is told, so the
        attribute on <html> and the OS are never able to disagree.
        ------------------------------------------------------------------- */
 
@@ -227,7 +226,7 @@
       if (!fixtures[name]) {
         if (!bridge || !bridge.fixtures) {
           fixtures[name] = Promise.reject(
-            new Error('the preload bridge is unavailable, so ' + name + ' cannot be read')
+            new Error('the app is unavailable, so ' + name + ' cannot be read')
           );
         } else {
           fixtures[name] = bridge.fixtures.get(name);
@@ -576,8 +575,7 @@
 
       /* Two independent signals for a live OS theme change, because System mode
          silently stopping to follow Windows is the kind of bug nobody notices
-         for a week: main's nativeTheme event, and the renderer's own media
-         query, which Chromium updates from themeSource. Both converge on
+         for a week: the app's own event, and the page's media query. Both converge on
          applyTheme, and applying the same theme twice is a no-op. */
       if (bridge && bridge.theme && typeof bridge.theme.onSystemChange === 'function') {
         bridge.theme.onSystemChange(applyTheme);

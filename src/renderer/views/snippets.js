@@ -1,6 +1,6 @@
 /* ==========================================================================
    Snippets: say a short trigger, get a long block of text. Persisted by main in
-   snippets.json (src/main/snippets-store.js). Works like views/dictionary.js,
+   snippets.json (src-tauri/core/src/snippets.rs). Works like views/dictionary.js,
    plus a field to try a trigger in and a warning when two of them overlap.
    ========================================================================== */
 

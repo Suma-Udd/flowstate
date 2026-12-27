@@ -7,7 +7,7 @@
  * them would crash on someone else's PC while working perfectly on a
  * developer's.
  *
- *   node scripts/check-native-imports.cjs release/win-unpacked
+ *   node scripts/check-native-imports.cjs dist/app
  *
  * Reads the PE import tables directly. No tools to install.
  */

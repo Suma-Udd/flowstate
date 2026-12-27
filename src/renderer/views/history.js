@@ -1,6 +1,6 @@
 /* ==========================================================================
    History: everything you said, by day, with what was heard next to what was
-   pasted. Search runs in main against the full-text index in src/main/db.js.
+   pasted. Search uses the full-text index in src-tauri/core/src/history.rs.
    ========================================================================== */
 
 (function (root, factory) {

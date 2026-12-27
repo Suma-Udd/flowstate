@@ -4,7 +4,10 @@
  * copy, so never run it on a PC where Flowstate is really used.
  *
  *   node scripts/press-update.mjs --dir <install folder> --installer <new Flowstate-Setup.exe>
- *        --version <new version> --pfx <certificate for localhost, password "test">
+ *        --version <new version> --pfx <certificate for localhost, password "test"> [--seed]
+ *
+ * --seed first fills the old version with data, to see that it is still there
+ * afterwards.
  *
  * The installed app only trusts updates signed with the release key, which is
  * a secret. So this makes a throwaway key and writes it, and a local address,
@@ -31,6 +34,7 @@ const { values: options } = parseArgs({
     installer: { type: 'string' },
     version: { type: 'string' },
     pfx: { type: 'string' },
+    seed: { type: 'boolean', default: false },
   },
 });
 
@@ -89,6 +93,19 @@ const app = spawn(exe, [`--remote-debugging-port=${DEBUG_PORT}`], {
 app.unref();
 
 const page = await cdp(DEBUG_PORT);
+if (options.seed) {
+  // What a person who used the old version would have.
+  await page.evaluate(`(async () => {
+    await window.flow.dict.add({ term: 'Zorblatt', soundsLike: 'zor blat' });
+    await window.flow.snippets.add({ trigger: 'my sign off', expansion: 'Best wishes from the test' });
+    await window.flow.scratch.set('A note from the old version');
+    await window.flow.config.set({ onboarding: { completed: true }, ui: { theme: 'dark' }, llm: { enabled: false } });
+    await window.flow.model.download();
+  })()`);
+  const model = await page.evaluate('window.flow.model.status()');
+  if (model.phase !== 'ready') throw new Error(`The old version has no speech model: ${JSON.stringify(model)}`);
+  console.log('The old version is filled with settings, words, a note and the speech model.');
+}
 const found = await page.evaluate('window.flow.update.check()');
 console.log('Found:', JSON.stringify(found));
 if (found.phase !== 'available' || found.version !== options.version) throw new Error('The update was not offered.');
@@ -97,7 +114,7 @@ await page.evaluate('window.flow.update.install()');
 const states = new Set();
 const deadline = Date.now() + 180_000;
 while (Date.now() < deadline) {
-  await wait(1000);
+  await wait(500);
   try {
     states.add((await page.evaluate('window.flow.update.state()')).phase);
   } catch {
@@ -107,6 +124,23 @@ while (Date.now() < deadline) {
 }
 console.log('Went through:', [...states].join(', '));
 if (!fs.existsSync(exe) || fs.statSync(exe).mtimeMs === before) throw new Error('The new version was not installed.');
-await wait(20_000);
+
+// The new version has to start by itself, and still know everything.
+const next = await cdp(DEBUG_PORT, { timeoutMs: 60_000 });
+await wait(3000);
+const kept = await next.evaluate(`(async () => ({
+  versions: await window.flow.app.version(),
+  model: (await window.flow.model.status()).phase,
+  theme: (await window.flow.theme.get()).mode,
+  words: (await window.flow.dict.list()).terms.map((term) => term.term),
+  snippets: (await window.flow.snippets.list()).snippets.map((snippet) => snippet.trigger),
+  note: (await window.flow.scratch.get()).text,
+  history: (await window.flow.history.search('carried', {})).map((entry) => entry.text),
+}))()`);
+console.log('The new version:', JSON.stringify(kept));
 console.log('Installed files:', fs.readdirSync(options.dir).join(', '));
+if (!kept.versions.tauriVersion) throw new Error('That is not the new version.');
+const right = kept.model === 'ready' && kept.theme === 'dark' && kept.words.includes('Zorblatt')
+  && kept.snippets.includes('my sign off') && kept.note === 'A note from the old version' && kept.history.length === 1;
+if (!right) throw new Error('Something got lost in the update.');
 process.exit(0);

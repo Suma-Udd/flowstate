@@ -69,8 +69,8 @@
 
   "about": {
     "appVersion": "0.1.0-dev",
-    "electronVersion": "43.2.0",
-    "nodeVersion": "22.20.0",
+    "tauriVersion": "2.13.1",
+    "webviewVersion": "143.0",
     "modelVersion": "cohere-transcribe-2.0-nano-int8",
     "sherpaVersion": "1.13.4",
     "platform": "Windows 11 26200 · 8 cores · 16 GB",

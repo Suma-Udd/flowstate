@@ -1,6 +1,6 @@
 /* ==========================================================================
    Dictionary: the words the model must never get wrong. Persisted by main in
-   dictionary.json (src/main/dict-store.js). Snippets works the same way.
+   dictionary.json (src-tauri/core/src/dictionary.rs). Snippets works the same way.
    ========================================================================== */
 
 (function (root, factory) {
