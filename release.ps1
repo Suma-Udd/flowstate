@@ -2,7 +2,7 @@
 .SYNOPSIS
   Build the Flowstate installer on your own PC and stop. Never uploads or pushes.
 .DESCRIPTION
-  1. npm test (must be green)  2. optional version set  3. electron-builder NSIS
+  1. npm test (must be green)  2. optional version set  3. the Rust app and its installer
   4. print installer path, size and SHA-256.
   Real releases are made by the "windows-build" GitHub Action, which also signs
   the update manifest. This script is for trying a build locally.
@@ -32,7 +32,7 @@ if ($Version) {
 
 $pkg = Get-Content package.json -Raw | ConvertFrom-Json
 if (Test-Path release) { Remove-Item release -Recurse -Force }
-Run 'electron-builder NSIS' { npm run dist }
+Run 'build the app and the installer' { npm run dist }
 
 $installer = Join-Path $PSScriptRoot 'release\Flowstate-Setup.exe'
 if (-not (Test-Path $installer)) { throw "Installer not found at $installer" }

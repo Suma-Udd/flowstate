@@ -2,8 +2,9 @@
 //
 //   node scripts/set-version.mjs 0.2.0
 //
-// package.json and package-lock.json. The release workflow runs this, then
-// commits "Release v0.2.0". Run by hand it just edits the two files.
+// package.json, package-lock.json and the Rust app's Cargo.toml and Cargo.lock.
+// The release workflow runs this, then commits "Release v0.2.0". Run by hand it
+// just edits the files.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -32,3 +33,18 @@ rewrite('package-lock.json', (data) => {
   data.version = version;
   if (data.packages?.['']) data.packages[''].version = version;
 });
+
+/** The first version that follows `name = "flowstate"`. */
+function rewriteCargo(file) {
+  const path = join(root, 'src-tauri', file);
+  const text = readFileSync(path, 'utf8');
+  const changed = text.replace(/(name = "flowstate"\r?\nversion = ")[^"]+/, `$1${version}`);
+  if (!changed.includes(`name = "flowstate"`) || !changed.includes(`version = "${version}"`)) {
+    throw new Error(`${file} has no version to change`);
+  }
+  writeFileSync(path, changed, 'utf8');
+  console.log(`src-tauri/${file} -> ${version}`);
+}
+
+rewriteCargo('Cargo.toml');
+rewriteCargo('Cargo.lock');

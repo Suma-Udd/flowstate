@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 
 /*
  * Everything that decides whether an update may be trusted, with no network
- * and no Electron, so it can be tested hard.
+ * so it can be tested hard.
  *
  * latest.json is { version, notes, url, sha256, signature }. The signature is
  * an Ed25519 signature over a fixed message built from the other four fields,

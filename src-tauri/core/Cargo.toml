@@ -1,0 +1,20 @@
+[package]
+name = "flowstate-core"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "The parts of Flowstate that need no Windows, so they can be tested anywhere"
+
+[dependencies]
+base64 = "0.22"
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+ed25519-dalek = { version = "2", features = ["pkcs8"] }

@@ -11,7 +11,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  /* src/main/model-manager.js getState().phase, in words. */
+  /* The speech model's phase, in words. */
   var PHASE = {
     ready: 'Cohere Transcribe 2 Nano, ready to go.',
     downloading: 'Downloading',

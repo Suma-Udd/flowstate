@@ -41,8 +41,8 @@
     return [
       ['Speech model', a.modelVersion],
       ['sherpa-onnx', a.sherpaVersion],
-      ['Electron', a.electronVersion],
-      ['Node', a.nodeVersion],
+      ['Tauri', a.tauriVersion],
+      ['WebView2', a.webviewVersion],
       ['PC', a.platform],
       ['Settings file', a.configLocation],
       ['Logs', a.logLocation]
@@ -52,7 +52,7 @@
   }
 
   function errorsHtml(esc, errors) {
-    if (errors.length === 0) return '<li class="dim">Nothing went wrong in the last 7 days.</li>';
+    if (errors.length === 0) return '<li class="dim">Nothing went wrong since Flowstate started.</li>';
     return errors.map(function (error) {
       return '<li><time datetime="' + esc(error.at) + '">' + esc(STAMP.format(new Date(error.at)))
         + '</time><span>' + esc(error.message) + '</span></li>';

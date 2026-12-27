@@ -7,7 +7,7 @@ Flowstate is a free, open-source voice dictation app for Windows, an open-source
 <p align="center">
   <a href="https://github.com/Suma-Udd/flowstate/releases/latest/download/Flowstate-Setup.exe"><b>Download Flowstate-Setup.exe</b></a>
   <br>
-  <sub>Windows 10 or 11, 64-bit. About 110 MB, plus a 520 MB speech model on first run.</sub>
+  <sub>Windows 10 or 11, 64-bit. About 7 MB, plus a 520 MB speech model on first run.</sub>
 </p>
 
 <p align="center">
@@ -94,6 +94,8 @@ Updates are verified two ways before anything runs: a SHA-256 checksum and an Ed
 
 **"Windows blocked the microphone" or "Microphone permission was denied".** When you dictate, Flowstate tries again a few times while you hold the keys. If it still fails, open Windows Settings, Privacy and security, Microphone, and check that desktop apps may use the microphone. If they may, try once more, then restart Flowstate. The exact reason is in the log (see "Where are the logs?" below).
 
+**No window opens.** Flowstate shows its window with Microsoft Edge WebView2, which is part of Windows 11 and of most Windows 10 PCs. If it is missing, Flowstate opens the download page. Dictating works without it.
+
 **The shortcut does nothing, or Windows reacts to it.** Another program may use the same keys. Pick a different shortcut in Settings, General, **Change**.
 
 **The first run is stuck downloading.** The model is about 520 MB. If it fails, press **Try again** in the setup or **Download again** in Settings, App. A firewall or a proxy that blocks huggingface.co will stop it.
@@ -108,7 +110,7 @@ Still stuck? [Open an issue](https://github.com/Suma-Udd/flowstate/issues).
 
 ## Build from source
 
-Windows only. You need Node.js 24 or newer and git.
+Windows only. You need Rust, the Visual Studio C++ build tools, Node.js 24 or newer and git.
 
 ```
 git clone https://github.com/Suma-Udd/flowstate.git
@@ -119,11 +121,12 @@ npm start
 
 | Command | What it does |
 |---|---|
-| `npm test` | runs the whole test suite |
+| `npm test` | tests the screens |
+| `npm run test:core` | tests the app behind them |
 | `npm run dist` | builds `release\Flowstate-Setup.exe` |
 | `npm run screenshots` | regenerates the pictures in this README |
 
-While developing, set `FLOWSTATE_DATA_DIR` to an empty folder to give the dev app its own settings, history and lock, so it does not touch an installed Flowstate.
+While developing, set `FLOWSTATE_DATA_DIR` to an empty folder to give the dev app its own settings and history, so it does not touch an installed Flowstate.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is organised and what a good change looks like.
 
@@ -131,7 +134,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is organised and what a 
 
 Hold the keys and the microphone opens. When you let go, quiet speech is made louder, the speech model turns it into text, and your dictionary and snippets are applied. If you set a cleanup key, a small language model tidies the text, and a guard rejects anything that is not an edit of what you said. The result is pasted with a simulated Ctrl+V and your clipboard is restored.
 
-Electron app, plain JavaScript, no bundler. Speech recognition runs through sherpa-onnx in a background process that unloads when you have not dictated for a while, so Flowstate is light when idle.
+The app is written in Rust with Tauri. The screens are plain JavaScript and CSS with no bundler, shown by the WebView2 that is part of Windows and only loaded while the window is open. Speech recognition runs through sherpa-onnx in a background process that unloads when you have not dictated for a while, so Flowstate is light when idle.
 
 ## License
 

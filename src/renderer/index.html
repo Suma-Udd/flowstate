@@ -6,26 +6,22 @@
 <title>Flowstate</title>
 
 <!--
-  The renderer is a GUI, not a client: it has no business reaching the network,
-  and the LLM call lives in main behind a hard timeout. default-src 'none' says
-  so, and connect-src 'none' means a stray fetch() in a screen fails loudly here
-  rather than quietly shipping something off the machine.
+  The page only shows things. Everything that needs the network is done by the
+  app, so default-src 'none' closes it, and connect-src only opens the way to
+  the app itself: a stray fetch() fails here instead of quietly sending
+  something off the PC.
 
   script-src carries 'unsafe-inline' for exactly one block: the theme bootstrap
   below, which has to run before the stylesheets to keep the launch flash-free.
-  There is no build step to hash it against and no server to issue a nonce.
-  Everything else is a file on disk.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost; form-action 'none'; base-uri 'none'">
 
 <!--
   No theme flash on launch, ever. This runs before the stylesheets paint and
   before <body> exists, so the very first frame is already the right theme.
 
-  The value is read synchronously from main, which owns the theme: it holds the
-  mode in config and resolves System to a concrete light or dark through
-  nativeTheme. Asking over an async channel would paint one frame first, and one
-  wrong frame is a visible bug that fails gate G2.
+  The app puts the theme into the page before any of this runs. Asking for it
+  would paint one frame first, and one wrong frame is a visible bug.
 -->
 <script>
   (function () {

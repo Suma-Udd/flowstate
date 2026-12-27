@@ -3,9 +3,9 @@
   Installs the built Flowstate installer silently and proves the installed copy works.
 .DESCRIPTION
   1. Silent install into a private folder (never the real install location).
-  2. Runs `Flowstate.exe --self-test`, which loads every native module from the
-     installed app: SQLite with full-text search, the keyboard hook, the Windows
-     FFI layer and the speech engine in a utility process.
+  2. Runs `Flowstate.exe --self-test`, which tries every part of the
+     installed app: the history with its search, the keyboard hook, the pill's
+     fonts, the speech engine and WebView2.
   3. Starts the app normally against throwaway data and checks it stays up, opens
      its window and writes a first-run config.
   4. Uninstalls and checks the folder is gone.
@@ -50,7 +50,7 @@ Start-Sleep -Seconds 3
 Stop-InstalledApp $InstallDir
 Start-Sleep -Seconds 2
 
-Step 'Self-test: native modules load from the installed app'
+Step 'Self-test: every part of the installed app works'
 $report = Join-Path $Work 'self-test.json'
 $test = Start-Process -FilePath $exe -ArgumentList "--self-test=$report" -Wait -PassThru
 if (Test-Path $report) { Get-Content $report | Write-Host }

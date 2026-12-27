@@ -23,8 +23,15 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: ci-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - run: npm ci
       - run: npm test
+      - run: npm run test:core
 
   # Fast feedback for anyone working without a Windows PC, such as a cloud
   # coding session. Windows-only behaviour is covered by the job above.
@@ -37,8 +44,15 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: ci-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - run: npm ci
       - run: npm test
+      - run: npm run test:core
 
   # Commits on branches of this repository (the maintainer's own work and the
   # cloud sessions working for them) are authored by the maintainer, with no

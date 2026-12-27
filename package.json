@@ -2,29 +2,19 @@
   "name": "flowstate",
   "version": "0.2.0",
   "private": true,
-  "main": "src/main/main.js",
   "scripts": {
-    "start": "electron .",
-    "postinstall": "node scripts/postinstall.cjs",
+    "start": "cd src-tauri && cargo run --features custom-protocol",
     "test": "node --test",
-    "screenshots": "electron tools/screenshots.cjs",
+    "test:core": "cd src-tauri && cargo test --locked -p flowstate-core",
+    "screenshots": "node tools/screenshots.mjs",
     "icon": "node tools/make-icon.mjs",
     "set-version": "node scripts/set-version.mjs",
-    "dist": "electron-builder --win --x64 --publish never",
-    "dist:dir": "electron-builder --win dir --x64 --publish never",
+    "dist": "node scripts/package-app.mjs && electron-builder --win nsis --x64 --prepackaged dist/app --publish never",
     "check:native": "node scripts/check-native-imports.cjs",
     "check:commits": "node scripts/check-commits.mjs"
   },
   "devDependencies": {
-    "@electron/rebuild": "4.2.0",
-    "electron": "^43.2.0",
     "electron-builder": "26.15.3"
-  },
-  "dependencies": {
-    "better-sqlite3": "13.0.1",
-    "koffi": "3.1.2",
-    "sherpa-onnx-node": "2.0.4",
-    "uiohook-napi": "1.5.5"
   },
   "author": "Sumayer",
   "description": "Flowstate: free, local push-to-talk dictation for Windows.",
@@ -36,23 +26,6 @@
       "output": "release",
       "buildResources": "build"
     },
-    "files": [
-      "src/**/*",
-      "package.json",
-      "node_modules/**/*",
-      "!node_modules/**/{test,tests,docs,*.md,*.map,*.pdb}",
-      "!**/*.{ts,obj,lib,exp}",
-      "!node_modules/better-sqlite3/{deps,src}/**"
-    ],
-    "asar": true,
-    "asarUnpack": [
-      "node_modules/sherpa-onnx-node/**",
-      "node_modules/sherpa-onnx-win-x64/**",
-      "node_modules/uiohook-napi/**",
-      "node_modules/koffi/**",
-      "node_modules/better-sqlite3/**"
-    ],
-    "npmRebuild": false,
     "publish": null,
     "win": {
       "target": [
@@ -76,8 +49,10 @@
       "deleteAppDataOnUninstall": false,
       "shortcutName": "Flowstate",
       "include": "build/installer.nsh",
-      "runAfterFinish": true
-    }
+      "runAfterFinish": true,
+      "packElevateHelper": false
+    },
+    "electronVersion": "43.2.0"
   },
   "license": "MIT",
   "homepage": "https://github.com/Suma-Udd/flowstate#readme",
@@ -87,8 +62,5 @@
   },
   "bugs": {
     "url": "https://github.com/Suma-Udd/flowstate/issues"
-  },
-  "optionalDependencies": {
-    "sherpa-onnx-win-x64": "2.0.4"
   }
 }
