@@ -138,3 +138,17 @@ jobs:
           name: rust-test-screenshots
           path: ${{ runner.temp }}\shots
           retention-days: 14
+
+      # For cloud sessions, which can read the log but not download artifacts.
+      - name: Print small copies of the screenshots
+        if: always()
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem "$env:RUNNER_TEMP\shots\*.png" | ForEach-Object {
+            $image = [Drawing.Image]::FromFile($_.FullName)
+            $small = New-Object Drawing.Bitmap $image, 1024, ([int]($image.Height * 1024 / $image.Width))
+            $memory = New-Object IO.MemoryStream
+            $small.Save($memory, [Drawing.Imaging.ImageFormat]::Jpeg)
+            Write-Host "SHOT $($_.BaseName) $([Convert]::ToBase64String($memory.ToArray()))"
+          }
