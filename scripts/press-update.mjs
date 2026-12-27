@@ -95,7 +95,17 @@ const app = spawn(exe, [`--remote-debugging-port=${ELECTRON_PORT}`], {
 });
 app.unref();
 
-const page = await cdp(patched === asar ? ELECTRON_PORT : DEBUG_PORT);
+/** The window, once its page can answer. */
+async function openPage(port) {
+  const page = await cdp(port);
+  for (let tries = 0; tries < 60; tries += 1) {
+    if (await page.evaluate("typeof window.flow === 'object' && document.readyState === 'complete'")) return page;
+    await wait(500);
+  }
+  throw new Error('The page did not finish loading.');
+}
+
+const page = await openPage(patched === asar ? ELECTRON_PORT : DEBUG_PORT);
 if (options.seed) {
   // What a person who used the old version would have.
   await page.evaluate(`(async () => {
@@ -129,7 +139,7 @@ console.log('Went through:', [...states].join(', '));
 if (!fs.existsSync(exe) || fs.statSync(exe).mtimeMs === before) throw new Error('The new version was not installed.');
 
 // The new version has to start by itself, and still know everything.
-const next = await cdp(DEBUG_PORT, { timeoutMs: 60_000 });
+const next = await openPage(DEBUG_PORT);
 await wait(3000);
 const kept = await next.evaluate(`(async () => ({
   versions: await window.flow.app.version(),
