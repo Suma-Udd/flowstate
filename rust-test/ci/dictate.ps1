@@ -56,7 +56,8 @@ try {
 
   $started = Get-Date
   while (-not $box.Text -and ((Get-Date) - $started).TotalSeconds -lt 40) { Wait-Ui 50 }
-  Write-Host ("Pasted after {0:N1} s: '{1}'" -f ((Get-Date) - $started).TotalSeconds, $box.Text)
+  $pasted = $box.Text
+  Write-Host ("Pasted after {0:N1} s: '{1}'" -f ((Get-Date) - $started).TotalSeconds, $pasted)
   Wait-Ui 1500
   Save-Screen 'pasted'
   $after = [Windows.Forms.Clipboard]::GetText()
@@ -65,7 +66,7 @@ try {
   Write-Host "Text box still in front: $inFront"
   $form.Close()
 
-  if ($box.Text -notmatch $Expect) { throw 'The words did not arrive in the text box.' }
+  if ($pasted -notmatch $Expect) { throw 'The words did not arrive in the text box.' }
   if ($after -ne $before) { throw 'The old clipboard did not come back.' }
   if (-not $inFront) { throw 'The shortcut moved the focus away.' }
 } finally {
