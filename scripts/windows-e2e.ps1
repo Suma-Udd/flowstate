@@ -46,8 +46,8 @@ function Stop-Flowstate {
 function Show-Browser {
   Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe' OR Name = 'Flowstate.exe'" |
     Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { Write-Host "$($_.ProcessId) $($_.CommandLine)" }
-  Get-NetTCPConnection -LocalPort 9222 -ErrorAction SilentlyContinue | Format-Table | Out-String | Write-Host
-  try { (Invoke-WebRequest http://127.0.0.1:9222/json -UseBasicParsing -TimeoutSec 5).Content | Write-Host } catch { Write-Host $_ }
+  Get-NetTCPConnection -LocalPort 9223 -ErrorAction SilentlyContinue | Format-Table | Out-String | Write-Host
+  try { (Invoke-WebRequest http://127.0.0.1:9223/json -UseBasicParsing -TimeoutSec 5).Content | Write-Host } catch { Write-Host $_ }
 }
 function Press-Update($version, [switch]$Seed) {
   $options = @('scripts/press-update.mjs', '--dir', $dir, '--installer', $Installer, '--version', $version, '--pfx', "$Work\test.pfx")

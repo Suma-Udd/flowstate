@@ -40,7 +40,10 @@ const { values: options } = parseArgs({
 
 const MANIFEST_PORT = 8099;
 const DOWNLOAD_PORT = 8443;
-const DEBUG_PORT = 9222;
+// The Electron version hands its open port down to the installer it starts, so
+// the Rust version needs another one.
+const ELECTRON_PORT = 9222;
+const DEBUG_PORT = 9223;
 const exe = path.join(options.dir, 'Flowstate.exe');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -81,7 +84,7 @@ https.createServer({ pfx: fs.readFileSync(options.pfx), passphrase: 'test' }, (_
 }).listen(DOWNLOAD_PORT);
 
 const before = fs.statSync(exe).mtimeMs;
-const app = spawn(exe, [`--remote-debugging-port=${DEBUG_PORT}`], {
+const app = spawn(exe, [`--remote-debugging-port=${ELECTRON_PORT}`], {
   detached: true,
   stdio: 'ignore',
   env: {
@@ -92,7 +95,7 @@ const app = spawn(exe, [`--remote-debugging-port=${DEBUG_PORT}`], {
 });
 app.unref();
 
-const page = await cdp(DEBUG_PORT);
+const page = await cdp(patched === asar ? ELECTRON_PORT : DEBUG_PORT);
 if (options.seed) {
   // What a person who used the old version would have.
   await page.evaluate(`(async () => {
