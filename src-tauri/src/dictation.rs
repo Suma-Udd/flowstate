@@ -197,16 +197,6 @@ impl Machine {
 
     fn shortcut(&mut self, signal: Signal) {
         match signal {
-            Signal::Arm => {
-                if self.can_begin() {
-                    let _ = self.flow.mic.send(mic::Request::Arm(self.device()));
-                }
-            }
-            Signal::Disarm => {
-                if self.session.is_none() {
-                    let _ = self.flow.mic.send(mic::Request::Disarm);
-                }
-            }
             Signal::Down => {
                 if self.can_begin() {
                     hotkey::keep_menus_closed();
