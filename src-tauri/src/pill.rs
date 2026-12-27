@@ -284,8 +284,7 @@ impl Wave {
     }
 
     fn advance(&mut self, seconds: f32, loudness: f32, calm: bool) {
-        // Loudness is not linear: this lifts normal talking off the floor.
-        let target = FLOOR + (1.0 - FLOOR) * loudness.clamp(0.0, 1.0).powf(0.65);
+        let target = FLOOR + (1.0 - FLOOR) * loudness.clamp(0.0, 1.0);
         self.level += (target - self.level) * if calm { 1.0 } else { 1.0 - (-seconds / SMOOTH).exp() };
         self.rest += seconds.min(0.1);
         while self.rest >= SLOT {

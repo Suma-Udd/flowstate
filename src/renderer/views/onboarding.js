@@ -31,7 +31,7 @@
 
   var BAR_COUNT = 40;
   var DOT_COUNT = 40;
-  var HEARD_LEVEL = 0.18;
+  var HEARD_LEVEL = 0.4;
 
   function stepsHtml(esc, index) {
     return STEPS.map(function (step, i) {

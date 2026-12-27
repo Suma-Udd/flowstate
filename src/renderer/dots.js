@@ -74,7 +74,7 @@
    * Binds the display to a canvas.
    *   setMode('number' | 'voice' | 'thinking')
    *   setNumber(n)   counts there from whatever is on screen
-   *   push(level)    loudness 0..1, while the mode is 'voice'
+   *   push(level)    height 0..1, while the mode is 'voice'
    *   destroy()
    */
   function create(canvas, options) {
@@ -305,8 +305,7 @@
         wake();
       },
       push: function (next) {
-        // Loudness is not linear: lift ordinary speech off the floor.
-        level = Math.pow(Math.max(0, Math.min(1, Number(next) || 0)), 0.65);
+        level = Math.max(0, Math.min(1, Number(next) || 0));
       },
       isRunning: function () { return frame !== 0; },
       destroy: function () {

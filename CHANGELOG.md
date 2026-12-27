@@ -10,6 +10,11 @@ All notable changes to Flowstate. The format follows [Keep a Changelog](https://
 - The recording pill is drawn by the app itself instead of by a browser window, with the same look.
 - If you had picked a microphone in Settings, General, pick it again after the update. Until then Flowstate uses the Windows default.
 
+### Fixed
+- The line on Home, in the recording pill and in the microphone tests now clearly moves when you talk or whisper. With a quiet microphone, such as a Bluetooth headset, it hardly moved.
+- The line also moves when you press Try it on Home. In 0.2.0 it stayed flat there.
+- The setup now also says "Got it, that works" with a quiet microphone.
+
 ### Removed
 - Electron, and with it Chromium and Node.js. The window now uses the WebView2 that is part of Windows.
 
