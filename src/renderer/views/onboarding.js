@@ -1,14 +1,12 @@
 /* ==========================================================================
-   First-run setup
+   First-run setup: six short steps, one thing on screen at a time, all
+   skippable, all reachable again from Settings.
 
-   Six short steps, all skippable, all reachable again from Settings:
-
-     welcome → speech model → microphone → shortcut → cleanup → try it
+     welcome, speech model, microphone, shortcut, cleanup, try it
 
    The model download starts by itself on step two, because it is the one slow
-   thing and everything after it can happen while it runs. The window around
-   it hides the sidebar (see onboarding.css) so this reads as a guided flow,
-   not a settings page.
+   thing and everything after it can happen while it runs. The microphone is
+   open on step three only.
 
    Nothing here is a new capability. It is the existing bridge (model, mics,
    micPreview, hotkey, config, llm) in a friendlier order.
@@ -31,112 +29,84 @@
     { key: 'try', label: 'Try it' }
   ];
 
-  var KEY_LABEL = { Meta: 'Win' };
-  var BAR_COUNT = 24;
+  var BAR_COUNT = 40;
+  var DOT_COUNT = 40;
   var HEARD_LEVEL = 0.18;
 
-  function chordHtml(esc, chord) {
-    return chord.map(function (key) {
-      return '<kbd class="kbd">' + esc(KEY_LABEL[key] || key) + '</kbd>';
-    }).join('<span class="chord-plus" aria-hidden="true">+</span>');
-  }
-
-  function dotsHtml(esc, index) {
-    return '<ol class="onb-steps" aria-label="Setup progress">'
-      + STEPS.map(function (step, i) {
-          return '<li class="onb-step' + (i === index ? ' is-current' : '') + (i < index ? ' is-done' : '')
-            + '"' + (i === index ? ' aria-current="step"' : '') + '>'
-            + '<span class="onb-step-dot" aria-hidden="true"></span>'
-            + '<span class="onb-step-label">' + esc(step.label) + '</span></li>';
-        }).join('')
-      + '</ol>';
+  function stepsHtml(esc, index) {
+    return STEPS.map(function (step, i) {
+      return '<li class="onb-step' + (i === index ? ' is-current' : '') + (i < index ? ' is-done' : '') + '"'
+        + (i === index ? ' aria-current="step"' : '') + '>'
+        + '<span class="visually-hidden">' + esc(step.label) + '</span></li>';
+    }).join('');
   }
 
   /* --- one function per step, each returning { html, mount(root, api) } --- */
 
-  function welcomeStep(ctx) {
-    var icon = ctx.lib.icon;
+  function welcomeStep() {
     return {
       html: function () {
-        return ''
-          + '<div class="onb-hero">'
-          + '<span class="onb-mark" aria-hidden="true"></span>'
-          + '<h1 class="onb-title">Welcome to Flowstate</h1>'
-          + '<p class="onb-lead">Hold a key, say what you want to write, let go. Clean text appears'
-          + ' wherever your cursor is, in any app.</p>'
-          + '</div>'
-          + '<ul class="onb-points">'
-          + '<li>' + icon('mic') + '<span><strong>Your voice stays on this PC.</strong> Speech is'
-          + ' recognised locally. Nothing is recorded or uploaded.</span></li>'
-          + '<li>' + icon('sparkle') + '<span><strong>Optional cleanup.</strong> Add a key for any'
-          + ' OpenAI-compatible service and Flowstate fixes punctuation and filler words.</span></li>'
-          + '<li>' + icon('clock') + '<span><strong>Two minutes.</strong> One download, a microphone'
-          + ' check, and you are dictating.</span></li>'
-          + '</ul>';
+        return '<h1 class="onb-title">Talk. It types.</h1>'
+          + '<p class="onb-lead">Hold two keys, say what you want to write, let go. It lands wherever your cursor is.</p>'
+          + '<p class="onb-lead">Your voice never leaves this PC.</p>';
       },
       next: 'Get started'
     };
   }
 
   function modelStep(ctx) {
-    var esc = ctx.lib.esc;
     return {
       html: function () {
-        return ''
-          + '<h1 class="onb-title">Get the speech model</h1>'
-          + '<p class="onb-lead">Flowstate needs a speech recognition model. It is about 490 MB,'
-          + ' downloaded once from the open-source sherpa-onnx project and kept on this PC.</p>'
-          + '<div class="onb-model">'
-          + '<progress class="progress" data-progress max="100" value="0">0%</progress>'
-          + '<div class="onb-model-line"><span data-model-title>Checking…</span>'
-          + '<span class="mono" data-model-percent>0%</span></div>'
-          + '<p class="onb-hint" data-model-detail></p>'
+        var dots = '';
+        for (var i = 0; i < DOT_COUNT; i++) dots += '<i></i>';
+        return '<p class="dots-num onb-percent" aria-hidden="true" data-model-percent>0%</p>'
+          + '<h1 class="onb-title">Getting the speech model</h1>'
+          + '<progress class="visually-hidden" data-progress max="100" value="0" aria-label="Download">0%</progress>'
+          + '<div class="onb-dots" aria-hidden="true" data-dots>' + dots + '</div>'
+          + '<p class="onb-lead" data-model-detail aria-live="polite">Checking this PC.</p>'
           + '<div data-model-error aria-live="polite"></div>'
           + '<div class="btn-row">'
           + '<button type="button" class="btn" data-action="model-retry" hidden>Try again</button>'
-          + '<button type="button" class="btn is-quiet" data-action="model-pause" hidden>Pause</button>'
-          + '</div>'
-          + '</div>'
-          + '<p class="onb-hint">You can carry on with the next steps while this runs. Dictation'
-          + ' switches on by itself when the download finishes.</p>';
+          + '<button type="button" class="btn" data-action="model-pause" hidden>Pause</button>'
+          + '</div>';
       },
-      mount: function (root, api) {
+      mount: function (root) {
         var bridge = ctx.bridge;
         var bar = root.querySelector('[data-progress]');
-        var title = root.querySelector('[data-model-title]');
         var percentEl = root.querySelector('[data-model-percent]');
         var detail = root.querySelector('[data-model-detail]');
         var errorEl = root.querySelector('[data-model-error]');
         var retry = root.querySelector('[data-action="model-retry"]');
         var pause = root.querySelector('[data-action="model-pause"]');
+        var dots = root.querySelectorAll('[data-dots] i');
 
+        var KEEP_GOING = 'One download, about 520 MB. You can keep going while it runs.';
         var COPY = {
-          checking: ['Checking local files…', ''],
-          missing: ['Starting the download…', ''],
-          corrupt: ['Fetching a fresh copy…', 'The local copy did not pass its check.'],
-          downloading: ['Downloading…', 'Pausing keeps what is already downloaded.'],
-          verifying: ['Verifying…', 'Checking the file is exactly what was published.'],
-          installing: ['Unpacking…', 'Almost there.'],
-          cancelled: ['Paused', 'Resume whenever you like.'],
-          error: ['The download did not finish', ''],
-          ready: ['Ready', 'The speech model is installed.']
+          checking: 'Checking this PC.',
+          missing: KEEP_GOING,
+          corrupt: 'The copy on this PC was damaged. Getting a fresh one.',
+          downloading: KEEP_GOING,
+          verifying: 'Making sure the download is complete.',
+          installing: 'Unpacking. Almost there.',
+          cancelled: 'Paused. What you have so far is kept.',
+          error: 'The download did not finish.',
+          ready: 'Done. It stays on this PC.'
         };
 
         function paintModel(status) {
           var phase = COPY[status && status.phase] ? status.phase : 'error';
-          var copy = COPY[phase];
-          var value = Math.max(0, Math.min(100, Number(status && status.percent) || 0));
-          bar.value = phase === 'ready' ? 100 : value;
-          title.textContent = copy[0];
-          percentEl.textContent = (phase === 'ready' ? 100 : Math.round(value)) + '%';
-          detail.textContent = copy[1];
-          errorEl.innerHTML = status && status.error
-            ? '<div class="notice is-danger">' + ctx.lib.icon('alert') + '<p>' + esc(status.error) + '</p></div>'
-            : '';
+          var percent = phase === 'ready' ? 100
+            : Math.round(Math.max(0, Math.min(100, Number(status && status.percent) || 0)));
+          bar.value = percent;
+          percentEl.textContent = percent + '%';
+          for (var i = 0; i < dots.length; i++) {
+            dots[i].className = i < Math.round(percent / 100 * dots.length) ? 'is-on' : '';
+          }
+          if (detail.textContent !== COPY[phase]) detail.textContent = COPY[phase];
+          errorEl.innerHTML = status && status.error ? ctx.lib.notice(status.error, true) : '';
           retry.hidden = !(phase === 'error' || phase === 'cancelled');
           retry.textContent = phase === 'cancelled' ? 'Resume' : 'Try again';
           pause.hidden = phase !== 'downloading';
-          api.setState({ modelReady: phase === 'ready' });
         }
 
         function start() {
@@ -164,7 +134,7 @@
 
         return function () { if (typeof off === 'function') off(); };
       },
-      next: 'Continue'
+      next: 'Next'
     };
   }
 
@@ -175,17 +145,13 @@
         var bars = '';
         for (var i = 0; i < BAR_COUNT; i++) bars += '<span class="meter-bar"></span>';
         return ''
-          + '<h1 class="onb-title">Check your microphone</h1>'
-          + '<p class="onb-lead">Say something in your normal voice. The bars should move.</p>'
-          + '<div class="field">'
-          + '<label class="field-label" for="onb-mic">Microphone</label>'
-          + '<select class="select" id="onb-mic" data-mic-select><option>Looking for microphones…</option></select>'
+          + '<h1 class="onb-title">Say something</h1>'
+          + '<p class="onb-lead">If the bars move, your mic works. It turns off again when you leave this step.</p>'
+          + '<div class="meter" role="img" aria-label="How loud your microphone hears you">' + bars + '</div>'
+          + '<div class="cluster">'
+          + '<select class="select" aria-label="Microphone" data-mic-select><option>Looking for microphones</option></select>'
+          + '<p class="onb-hint" data-heard aria-live="polite"></p>'
           + '</div>'
-          + '<div class="onb-meter">'
-          + '<div class="meter" data-meter role="img" aria-label="Input level meter">' + bars + '</div>'
-          + '<div class="meter-scale"><span>Silent</span><span>Speaking</span></div>'
-          + '</div>'
-          + '<div class="onb-heard" data-heard aria-live="polite"></div>'
           + '<div data-mic-error aria-live="polite"></div>';
       },
       mount: function (root) {
@@ -200,7 +166,7 @@
         var unsubscribers = [];
 
         function paint() {
-          for (var i = 0; i < bars.length; i++) bars[i].style.setProperty('--level', String(levels[i]));
+          for (var i = 0; i < bars.length; i++) bars[i].style.setProperty('--level', String(Math.max(0.06, levels[i])));
         }
         paint();
 
@@ -217,13 +183,12 @@
           paint();
           if (!sawVoice && level >= HEARD_LEVEL) {
             sawVoice = true;
-            heard.innerHTML = '<div class="notice">' + ctx.lib.icon('check')
-              + '<p>Got it. Flowstate can hear you.</p></div>';
+            heard.textContent = 'Got it, that works.';
           }
         }));
         unsubscribers.push(bridge.micPreview.onError(function (message) {
-          errorEl.innerHTML = '<div class="notice is-danger">' + ctx.lib.icon('alert')
-            + '<p>' + esc(message) + ' If Windows asked for microphone access, allow it and try again.</p></div>';
+          errorEl.innerHTML = ctx.lib.notice(
+            message + ' If Windows asked for microphone access, allow it and try again.', true);
         }));
 
         function paintMics(mics) {
@@ -231,7 +196,7 @@
             ? '<option value="" disabled selected>No microphone found</option>'
             : mics.map(function (mic) {
                 return '<option value="' + esc(mic.deviceId) + '"' + (mic.deviceId === current ? ' selected' : '')
-                  + '>' + esc(mic.label) + (mic.isDefault ? ' — system default' : '') + '</option>';
+                  + '>' + esc(mic.label) + (mic.isDefault ? ' (Windows default)' : '') + '</option>';
               }).join('');
         }
 
@@ -253,8 +218,7 @@
             begin(current);
           }
         }).catch(function (error) {
-          errorEl.innerHTML = '<div class="notice is-danger">' + ctx.lib.icon('alert')
-            + '<p>' + esc(ctx.lib.ipcErrorMessage(error)) + '</p></div>';
+          errorEl.innerHTML = ctx.lib.notice(ctx.lib.ipcErrorMessage(error), true);
         });
 
         unsubscribers.push(bridge.mics.onDeviceChange(paintMics));
@@ -266,23 +230,18 @@
           bridge.micPreview.stop().catch(function () {});
         };
       },
-      next: 'Continue'
+      next: 'Next'
     };
   }
 
   function hotkeyStep(ctx) {
-    var esc = ctx.lib.esc;
     return {
       html: function () {
-        return ''
-          + '<h1 class="onb-title">Hold to talk</h1>'
-          + '<p class="onb-lead">Hold these keys, speak, then let go. Your words are pasted where your'
-          + ' cursor is.</p>'
-          + '<div class="chord onb-chord" data-chord></div>'
-          + '<p class="onb-hint" data-hotkey-hint aria-live="polite">A quick tap does nothing, so'
-          + ' brushing the keys never pastes by accident.</p>'
+        return '<div class="chord onb-chord" data-chord></div>'
+          + '<h1 class="onb-title">Hold these to talk</h1>'
+          + '<p class="onb-lead" data-hotkey-hint aria-live="polite">Let go when you\'re done. A quick tap does nothing, so you can\'t mess it up.</p>'
           + '<div class="btn-row"><button type="button" class="btn" data-action="change-shortcut">'
-          + ctx.lib.icon('pencil') + '<span data-label>Change shortcut</span></button></div>';
+          + '<span data-label>Use other keys</span></button></div>';
       },
       mount: function (root) {
         var bridge = ctx.bridge;
@@ -293,12 +252,12 @@
         var normal = hint.textContent;
         var rebinding = false;
 
-        function paintChord(chord) { chordEl.innerHTML = chordHtml(esc, chord); }
+        function paintChord(chord) { chordEl.innerHTML = ctx.lib.chordHtml(chord); }
         function setRebinding(active) {
           rebinding = active;
-          label.textContent = active ? 'Cancel' : 'Change shortcut';
-          hint.textContent = active ? 'Press your new shortcut, or Escape to cancel.' : normal;
-          hint.classList.remove('is-danger');
+          label.textContent = active ? 'Cancel' : 'Use other keys';
+          hint.textContent = active ? 'Hold the keys you want, then let go.' : normal;
+          hint.className = 'onb-lead';
         }
 
         bridge.hotkey.get().then(function (value) { paintChord(value.chord); }, function () {
@@ -309,8 +268,8 @@
           setRebinding(false);
           if (result.status === 'accepted') paintChord(result.chord);
           else if (result.status === 'rejected') {
-            hint.textContent = result.reason || 'That shortcut could not be used.';
-            hint.classList.add('is-danger');
+            hint.textContent = result.reason || 'Those keys can\'t be used.';
+            hint.className = 'onb-lead onb-hint is-danger';
           }
         });
 
@@ -322,7 +281,7 @@
           }
           bridge.hotkey.startRebind().then(function () { setRebinding(true); }, function (error) {
             hint.textContent = ctx.lib.ipcErrorMessage(error);
-            hint.classList.add('is-danger');
+            hint.className = 'onb-lead onb-hint is-danger';
           });
         });
 
@@ -331,7 +290,7 @@
           if (rebinding) bridge.hotkey.cancelRebind().catch(function () {});
         };
       },
-      next: 'Continue'
+      next: 'Next'
     };
   }
 
@@ -340,10 +299,8 @@
       html: function () {
         var provider = ctx.views && ctx.views['cleanup-provider'];
         return ''
-          + '<h1 class="onb-title">Polish your text <span class="onb-optional">optional</span></h1>'
-          + '<p class="onb-lead">Without a key, Flowstate pastes exactly what it heard. With one, a small'
-          + ' language model adds punctuation, fixes casing and drops filler words. Only the text is sent,'
-          + ' never audio.</p>'
+          + '<h1 class="onb-title">Want cleaner text?</h1>'
+          + '<p class="onb-lead">Add a key and a small AI fixes punctuation and filler words. Skip it and you get your exact words.</p>'
           + '<div data-provider-slot>' + (provider ? provider.shell() : '') + '</div>';
       },
       mount: function (root) {
@@ -351,28 +308,20 @@
         var slot = root.querySelector('[data-provider-slot]');
         return provider ? provider.mount(slot, ctx) : function () {};
       },
-      next: 'Continue',
-      skip: 'Skip, use raw text'
+      next: 'Next',
+      skip: 'Skip this'
     };
   }
 
   function tryStep(ctx) {
     return {
       html: function () {
-        return ''
-          + '<h1 class="onb-title">Try it</h1>'
-          + '<p class="onb-lead">Click in the box, hold <span data-try-chord></span>, say a sentence and let go.</p>'
-          + '<label class="visually-hidden" for="onb-try">Practice box</label>'
-          + '<textarea class="textarea onb-try" id="onb-try" rows="5" data-try'
-          + ' placeholder="Your words will appear here…"></textarea>'
+        return '<h1 class="onb-title">You\'re set</h1>'
+          + '<p class="onb-lead">Try it here: hold <span data-try-chord></span>, say a sentence, let go.</p>'
+          + '<textarea class="textarea" rows="3" aria-label="Practice box" data-try placeholder="Your words land here"></textarea>'
           + '<div data-try-status aria-live="polite"></div>'
-          + '<div class="rows onb-rows"><div class="row">'
-          + '<div class="row-main"><p class="row-label">Start Flowstate when I sign in</p>'
-          + '<p class="row-hint">It waits quietly in the tray. You can change this in Settings.</p></div>'
-          + '<div class="row-action">'
-          + '<label class="visually-hidden" for="onb-autostart">Start Flowstate when I sign in</label>'
-          + ctx.lib.toggle('onb-autostart', 'Start Flowstate when I sign in', true)
-          + '</div></div></div>';
+          + '<div class="rows">' + ctx.lib.row('Start with Windows', null, 'Waits in the tray. You can change this later.',
+              ctx.lib.toggle('onb-autostart', 'Start with Windows', true)) + '</div>';
       },
       mount: function (root) {
         var bridge = ctx.bridge;
@@ -382,7 +331,7 @@
         var auto = root.querySelector('#onb-autostart');
 
         bridge.hotkey.get().then(function (value) {
-          chordSlot.innerHTML = chordHtml(ctx.lib.esc, value.chord);
+          chordSlot.innerHTML = ctx.lib.chordHtml(value.chord);
         }, function () {});
 
         bridge.config.get().then(function (config) {
@@ -395,8 +344,7 @@
         });
 
         var offResult = bridge.dictation.onResult(function () {
-          status.innerHTML = '<div class="notice">' + ctx.lib.icon('check')
-            + '<p>That is it. This works in every app: chat, email, documents, code.</p></div>';
+          status.innerHTML = ctx.lib.notice('That\'s it. This works in every app.');
         });
 
         // Dictation pastes with Ctrl+V into whatever has focus, so the box
@@ -412,10 +360,10 @@
             return;
           }
           status.setAttribute('data-waiting', 'true');
-          status.innerHTML = '<div class="notice is-warn">' + ctx.lib.icon('alert')
-            + '<p>The speech model is still downloading' + (modelStatus && modelStatus.percent
-              ? ' (' + Math.round(modelStatus.percent) + '%)' : '')
-            + '. Dictation starts the moment it finishes.</p></div>';
+          status.innerHTML = '<div class="notice">' + ctx.lib.icon('download')
+            + '<p>The speech model is still on its way' + (modelStatus && modelStatus.percent
+              ? ', ' + Math.round(modelStatus.percent) + '%' : '')
+            + '. You can talk as soon as it\'s done.</p></div>';
         }
         var offModel = bridge.model.onProgress(paintWaiting);
         bridge.model.status().then(paintWaiting, function () {});
@@ -425,7 +373,7 @@
           if (typeof offModel === 'function') offModel();
         };
       },
-      next: 'Finish'
+      next: 'Start using it'
     };
   }
 
@@ -436,21 +384,19 @@
   return {
     STEPS: STEPS,
     html: function (ctx) {
-      var esc = ctx.lib.esc;
-      return ''
-        + '<div class="onb" data-onboarding>'
-        + '<div class="onb-top">'
-        + '<span class="onb-brand"><span class="brand-mark" aria-hidden="true"></span>Flowstate setup</span>'
+      return '<div class="onb" data-onboarding>'
+        + '<div class="onb-scroll"><section class="onb-card" data-onb-card></section></div>'
+        + '<footer class="onb-foot">'
+        + '<div class="btn-row">'
+        + '<button type="button" class="btn" data-action="back" hidden>Back</button>'
         + '<button type="button" class="btn is-quiet" data-action="skip-all">Skip setup</button>'
         + '</div>'
-        + '<div data-onb-dots>' + dotsHtml(esc, 0) + '</div>'
-        + '<section class="onb-card" data-onb-card></section>'
-        + '<div class="onb-foot">'
-        + '<button type="button" class="btn is-quiet" data-action="back">Back</button>'
-        + '<span class="onb-foot-gap"></span>'
+        + '<ol class="onb-steps" aria-label="Setup progress" data-onb-steps>' + stepsHtml(ctx.lib.esc, 0) + '</ol>'
+        + '<div class="btn-row">'
         + '<button type="button" class="btn is-quiet" data-action="skip-step" hidden></button>'
-        + '<button type="button" class="btn is-primary on-accent is-large" data-action="next">Get started</button>'
+        + '<button type="button" class="btn is-primary" data-action="next">Get started</button>'
         + '</div>'
+        + '</footer>'
         + '</div>';
     },
 
@@ -460,10 +406,9 @@
       var index = 0;
       var teardownStep = null;
       var disposed = false;
-      var state = { modelReady: false };
 
       var card = root.querySelector('[data-onb-card]');
-      var dots = root.querySelector('[data-onb-dots]');
+      var pips = root.querySelectorAll('.onb-step');
       var back = root.querySelector('[data-action="back"]');
       var next = root.querySelector('[data-action="next"]');
       var skipStep = root.querySelector('[data-action="skip-step"]');
@@ -472,12 +417,6 @@
         card.innerHTML = '<p class="onb-lead">Setup needs the desktop app.</p>';
         return function () {};
       }
-
-      var api = {
-        setState: function (patch) {
-          for (var key in patch) state[key] = patch[key];
-        }
-      };
 
       function leaveStep() {
         if (typeof teardownStep === 'function') {
@@ -488,17 +427,23 @@
 
       function show(i) {
         leaveStep();
+        var from = index;
         index = Math.max(0, Math.min(steps.length - 1, i));
         var step = steps[index];
-        dots.innerHTML = dotsHtml(ctx.lib.esc, index);
+        for (var p = 0; p < pips.length; p++) {
+          pips[p].className = 'onb-step' + (p === index ? ' is-current' : '') + (p < index ? ' is-done' : '');
+          if (p === index) pips[p].setAttribute('aria-current', 'step');
+          else pips[p].removeAttribute('aria-current');
+        }
+        card.setAttribute('data-dir', index < from ? 'back' : 'forward');
         card.innerHTML = step.html();
         back.hidden = index === 0;
         next.textContent = step.next;
         skipStep.hidden = !step.skip;
         if (step.skip) skipStep.textContent = step.skip;
-        if (typeof step.mount === 'function') teardownStep = step.mount(card, api) || null;
+        if (typeof step.mount === 'function') teardownStep = step.mount(card) || null;
         var heading = card.querySelector('h1');
-        if (heading && typeof heading.focus === 'function') { heading.setAttribute('tabindex', '-1'); heading.focus(); }
+        if (heading && typeof heading.focus === 'function') { heading.setAttribute('tabindex', '-1'); heading.focus({ preventScroll: true }); }
       }
 
       function finish() {

@@ -338,3 +338,14 @@ test('50,000 rows: every query is fast, and a cached repeat is instant', async (
     else assert.ok(ms < 1_500, `${name} took ${ms}ms`);
   }
 });
+
+test('today counts only what was said since midnight', async (t) => {
+  const { store } = openStore(t);
+  await seed(store, [
+    dictation({ when: at(2026, 10, 16, 0, 1), words: 7 }),
+    dictation({ when: at(2026, 10, 15, 23, 59), words: 100 }),
+  ]);
+  const summary = store.insights.summary('today');
+  assert.equal(summary.words.period, 7);
+  assert.equal(summary.dictations.period, 1);
+});

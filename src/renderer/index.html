@@ -14,7 +14,7 @@
   script-src carries 'unsafe-inline' for exactly one block: the theme bootstrap
   below, which has to run before the stylesheets to keep the launch flash-free.
   There is no build step to hash it against and no server to issue a nonce.
-  Everything else — every view, the shell, the library — is a file on disk.
+  Everything else is a file on disk.
 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 
@@ -53,37 +53,32 @@
 </head>
 
 <body>
-<!--
-  The titlebar is last in the DOM and first on screen: .window places it in the
-  top grid row regardless of source order. Every interactive element in Flowstate
-  is Tab-reachable, and a tab cycle that opens on "Close" is a trap — this way
-  the window controls come after the screen, which is also where Windows puts
-  them in its own reading order.
--->
 <div class="window">
 
-  <div class="app">
-    <aside class="sidebar">
-      <div class="brand" data-brand></div>
-      <nav class="nav" data-nav aria-label="Main"></nav>
-      <section class="status-card" data-status aria-live="polite"></section>
-      <nav class="sidebar-foot" data-nav-foot aria-label="Secondary"></nav>
-    </aside>
-
-    <main class="content" data-content></main>
-  </div>
-
-  <header class="titlebar">
-    <div class="titlebar-drag"></div>
-    <div class="titlebar-controls" data-window-controls></div>
+  <header class="bar">
+    <div class="brand" data-brand></div>
+    <nav class="nav" data-nav aria-label="Main"></nav>
   </header>
+
+  <main class="content" data-content></main>
+
+  <!--
+    Last in the DOM and first on screen: .titlebar-controls sits in the top
+    right corner regardless of source order. A tab cycle that opens on "Close"
+    is a trap, so the window controls come after the screen.
+  -->
+  <div class="titlebar-controls" data-window-controls></div>
 
 </div>
 
 <!-- "Flowstate X is out": filled in by app.js when the updater has news. -->
-<aside class="update-card" data-update-card aria-live="polite" hidden></aside>
+<aside class="update-card" data-theme="dark" data-update-card aria-live="polite" hidden></aside>
+
+<!-- "Copied", "Deleted. Undo?": filled in by lib.toast(). -->
+<div data-toasts aria-live="polite"></div>
 
 <script src="lib.js"></script>
+<script src="dots.js"></script>
 <script src="views/dictation.js"></script>
 <script src="views/history.js"></script>
 <script src="views/dictionary.js"></script>
@@ -91,6 +86,7 @@
 <script src="views/scratchpad.js"></script>
 <script src="views/insights.js"></script>
 <script src="views/settings-general.js"></script>
+<script src="views/settings-cleanup.js"></script>
 <script src="views/settings-system.js"></script>
 <script src="views/settings-about.js"></script>
 <script src="views/cleanup-provider.js"></script>

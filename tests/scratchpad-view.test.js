@@ -31,13 +31,12 @@ function fakeRoot() {
     },
     ...extra,
   });
-  for (const key of ['pad', 'words', 'chars', 'lines', 'status', 'copy', 'export',
+  for (const key of ['pad', 'words', 'status', 'copy', 'export',
     'clear', 'clear-label', 'clear-cancel']) {
     els[key] = make(key === 'pad' ? { attrs: { readonly: '' } } : {});
   }
   const map = {
-    '[data-pad]': 'pad', '[data-words]': 'words', '[data-chars]': 'chars',
-    '[data-lines]': 'lines', '[data-pad-status]': 'status', '[data-copy]': 'copy',
+    '[data-pad]': 'pad', '[data-words]': 'words', '[data-pad-status]': 'status', '[data-copy]': 'copy',
     '[data-export]': 'export', '[data-clear]': 'clear',
     '[data-clear-label]': 'clear-label', '[data-clear-cancel]': 'clear-cancel',
   };
@@ -82,7 +81,6 @@ test('mount loads the stored text, counts it, and marks the pad active', async (
   assert.equal(els.pad.value, 'Drei kleine Worte\n\nZwei');
   assert.equal('readonly' in els.pad.attrs, false);
   assert.equal(els.words.textContent, '4');
-  assert.equal(els.lines.textContent, '2');
   assert.deepEqual(state.active, [true]);
   teardown();
   assert.deepEqual(state.active, [true, false]);
@@ -109,7 +107,7 @@ test('typing autosaves after a pause, and leaving flushes unsaved text', async (
   await tick();
   els.pad.value = 'unsaved thought';
   els.pad.listeners.input();
-  assert.equal(els.status.textContent, 'Unsaved changes');
+  assert.equal(els.status.textContent, 'Typing…');
   assert.equal(state.sets.length, 0);
   teardown();
   assert.deepEqual(state.sets, ['unsaved thought']);
@@ -123,7 +121,7 @@ test('clear needs a second press, and Keep it backs out', async () => {
 
   els.clear.listeners.click();
   assert.equal(els.pad.value, 'precious');
-  assert.equal(els['clear-label'].textContent, 'Confirm clear');
+  assert.equal(els['clear-label'].textContent, 'Yes, clear it');
   assert.equal(els['clear-cancel'].hidden, false);
 
   els['clear-cancel'].listeners.click();
@@ -149,6 +147,6 @@ test('copy saves first, then asks main to copy what it stored', async () => {
   await tick();
   assert.deepEqual(state.sets, ['abc']);
   assert.equal(state.copies, 1);
-  assert.equal(els.status.textContent, 'Copied all');
+  assert.equal(els.status.textContent, 'Copied');
   teardown();
 });

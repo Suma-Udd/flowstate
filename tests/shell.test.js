@@ -1,5 +1,5 @@
 /**
- * Issue #16 — the app shell: frameless window, sidebar, hash router, theme.
+ * Issue #16 — the app shell: frameless window, top bar, hash router, theme.
  *
  * What is worth asserting here is what an eyeball review of a working app cannot
  * see:
@@ -7,7 +7,7 @@
  *   1. Token discipline, the same rules tests/mockups.test.js applies to the #09
  *      screens, now applied to the live shell and every view.
  *   2. The route table. Every route reachable, every route with a view, every nav
- *      item pointing at a route that exists — a dead sidebar item is a 404 in an
+ *      item pointing at a route that exists — a dead nav item is a 404 in an
  *      app with no address bar.
  *   3. The theme, end to end: main resolves it, the renderer stamps it, and a
  *      failed write does not leave a theme on screen that will not survive a
@@ -15,10 +15,10 @@
  *   4. The window: frameless, minimum size, bounds saved on the events that move
  *      it, and closed rather than hidden.
  *
- * The nine views' own markup is exercised against the real fixtures. What is not
+ * The views' own markup is exercised against the real fixtures. What is not
  * here is a real DOM — there is no dependency to provide one and the allowlist in
  * the engine notes is closed — so mounting every view in a browser is what
- * `npm run shell:shoot` does: it renders all nine routes in Electron, fails on any
+ * `npm run shell:shoot` does: it renders every route in Electron, fails on any
  * console error, and asserts no horizontal overflow at 900x640.
  */
 
@@ -55,6 +55,7 @@ const VIEW_FILES = [
   'scratchpad',
   'insights',
   'settings-general',
+  'settings-cleanup',
   'settings-system',
   'settings-about',
   'onboarding',
@@ -155,8 +156,8 @@ test('every route has a view, and every view is reachable', () => {
   }
 });
 
-test('every sidebar item points at a route that exists', () => {
-  for (const item of [...FlowApp.NAV, ...FlowApp.FOOT, ...FlowApp.SETTINGS_TABS]) {
+test('every nav item points at a route that exists', () => {
+  for (const item of [...FlowApp.NAV, ...FlowApp.SETTINGS_TABS]) {
     assert.ok(FlowApp.routeFor(item.path), `${item.label} points at ${item.path}, which is not a route`);
   }
 
@@ -185,7 +186,7 @@ test('the default route is the home screen', () => {
 /* ---------------------------------------------------------------------------
    3. The shell, driven against a fake document
 
-   Small enough to fake honestly: the shell touches five slots, the document
+   Small enough to fake honestly: the shell touches three slots, the document
    element's attributes, and two event targets.
    --------------------------------------------------------------------------- */
 
@@ -213,7 +214,7 @@ function fakeElement(doc, tag) {
     /* A view's mount() looks up its own slots inside the pane it was handed.
        Every lookup resolves to a fresh element: this cannot prove a view found
        the right node, but it does prove none of them throws on a well-shaped
-       document — and `npm run shell:shoot` renders all nine in a real one. */
+       document — and `npm run shell:shoot` renders them in a real one. */
     querySelector() { return fakeElement(doc, 'div'); },
     querySelectorAll() { return []; },
     get firstElementChild() { return fakeElement(doc, 'div'); },
@@ -227,8 +228,6 @@ function fakeDom() {
     '[data-content]': fakeElement(doc, 'main'),
     '[data-brand]': fakeElement(doc, 'div'),
     '[data-nav]': fakeElement(doc, 'nav'),
-    '[data-nav-foot]': fakeElement(doc, 'nav'),
-    '[data-status]': fakeElement(doc, 'section'),
     '[data-window-controls]': fakeElement(doc, 'div'),
   };
 
@@ -249,6 +248,8 @@ function fakeDom() {
   doc.documentElement = html;
   doc.defaultView = view;
   doc.querySelector = (selector) => slots[selector] || null;
+  doc.addEventListener = () => {};
+  doc.removeEventListener = () => {};
 
   return { doc, html, slots, window: view, media };
 }
@@ -326,36 +327,25 @@ test('the shell renders the default route and lights up its nav item', async () 
   assert.equal(shell.route().path, '/dictation');
   assert.equal(html.getAttribute('data-route'), '/dictation');
   assert.equal(html.getAttribute('data-ready'), 'true');
-  assert.equal(doc.title, 'Dictation — Flowstate');
+  assert.equal(doc.title, 'Home · Flowstate');
   assert.match(slots['[data-nav]'].innerHTML, /href="#\/dictation"[^>]*aria-current="page"/);
-  assert.match(slots['[data-content]'].innerHTML, /<div class="view">/);
+  assert.match(slots['[data-content]'].innerHTML, /<div class="view"/);
   assert.match(slots['[data-brand]'].innerHTML, /Flowstate/);
 });
 
-test('the sidebar has the wordmark, the six screens, and Settings plus Help', async () => {
+test('the top bar has the four screens, and the rest is reachable from Settings', async () => {
   const { shell, slots } = mountShell();
   await shell.start();
 
-  const nav = slots['[data-nav]'].innerHTML;
+  assert.deepEqual(FlowApp.NAV.map((item) => item.label), ['Home', 'History', 'Dictionary', 'Settings']);
   for (const item of FlowApp.NAV) {
-    assert.match(nav, new RegExp(`href="#${item.path}"`), `${item.label} is missing`);
-    assert.match(nav, new RegExp(`>${item.label}<`));
+    assert.match(slots['[data-nav]'].innerHTML, new RegExp(`href="#${item.path}"`), `${item.label} is missing`);
   }
 
-  const foot = slots['[data-nav-foot]'].innerHTML;
-  assert.match(foot, />Settings</);
-  assert.match(foot, />Help</);
-});
-
-test('the status card says whether the model is resident, not "upgrade to pro"', async () => {
-  const { shell, slots } = mountShell();
-  await shell.start();
-  await new Promise((resolve) => setImmediate(resolve));
-
-  const status = slots['[data-status]'].innerHTML;
-  assert.match(status, /Model resident/);
-  assert.match(status, /dictations today/);
-  assert.ok(!/pro/i.test(status));
+  const more = read(VIEWS, 'settings-about.js');
+  for (const path of ['/snippets', '/scratchpad', '/insights']) {
+    assert.ok(more.includes(path), `nothing links to ${path}`);
+  }
 });
 
 test('a saved route is honoured on launch, and an unknown one is sent home', async () => {
@@ -386,8 +376,8 @@ test('navigating writes the hash, and the hashchange renders', async () => {
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(shell.route().path, '/settings/system');
-  assert.equal(dom.doc.title, 'Settings · System — Flowstate');
-  assert.match(dom.slots['[data-nav-foot]'].innerHTML, /href="#\/settings\/general"[^>]*aria-current/);
+  assert.equal(dom.doc.title, 'App settings · Flowstate');
+  assert.match(dom.slots['[data-nav]'].innerHTML, /href="#\/settings\/general"[^>]*aria-current/);
 });
 
 test('every route renders and mounts the real view without throwing', async () => {
@@ -995,7 +985,7 @@ test('the theme control shows the mode the app is actually in', () => {
 
 test('the cleanup settings expose the prompt-level filler preference', () => {
   const ctx = { lib: FlowLib, tabs: () => '', theme: { mode: 'system', resolved: 'light' } };
-  const html = views['settings-general'].html(ctx, fixture('settings'));
+  const html = views['settings-cleanup'].html(ctx, fixture('settings'));
 
   assert.match(html, /Remove filler words/);
   assert.match(html, /id="fillers"/);
@@ -1017,6 +1007,6 @@ test('insights still refuses to invent a percentile', () => {
   const data = fixture('insights');
   assert.equal(data.wpm.percentile, null);
   const html = views.insights.html(ctx, data);
-  assert.match(html, /No percentile/);
+  assert.ok(!/percentile/i.test(html));
   assert.ok(!/Top \d/.test(html));
 });

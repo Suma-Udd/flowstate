@@ -38,6 +38,7 @@ function harness({
   const calls = {
     cancel: 0,
     cleanup: [],
+    giveUpRetrying: 0,
     dictionaryCorrections: [],
     historyOutcomes: [],
     logger: [],
@@ -60,6 +61,9 @@ function harness({
     },
     cancel() {
       calls.cancel += 1;
+    },
+    giveUpRetrying() {
+      calls.giveUpRetrying += 1;
     },
   };
   const worker = {
@@ -394,6 +398,15 @@ test('microphone failure is visible as error and always returns to idle', async 
   h.fireTimer(2_000);
   assert.equal(h.controller.getState(), 'idle');
   assert.deepEqual(h.calls.pill.at(-1), ['hide']);
+});
+
+test('releasing before the microphone opened tells the recorder to stop retrying', () => {
+  const h = harness();
+  h.controller.handleHotkeyDown();
+  h.setClock(400);
+  h.controller.handleHotkeyUp('keyup');
+  assert.equal(h.calls.giveUpRetrying, 1);
+  assert.equal(h.calls.stop, 0);
 });
 
 test('cleanup output and token accounting are retained in the pre-database history entry', async () => {

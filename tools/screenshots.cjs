@@ -21,6 +21,7 @@ const { LLM_PROVIDERS } = require('../src/shared/llm-providers.js');
 
 const SCREENS = [
   ['dictation', '/dictation'],
+  ['history', '/history'],
   ['dictionary', '/dictionary'],
   ['settings', '/settings/general'],
   ['welcome', '/welcome'],
@@ -95,7 +96,24 @@ async function main() {
     getWindows: () => BrowserWindow.getAllWindows(),
   });
 
-  // Just enough of the real channels for the settings screen to look lived in.
+  // Just enough of the real channels for every screen to look lived in. The
+  // text comes from the same placeholder files the tests use.
+  const fixture = async (name) => JSON.parse(await fs.readFile(
+    path.join(__dirname, '..', 'src', 'renderer', 'fixtures', `${name}.json`), 'utf8'));
+  const history = await fixture('history');
+  const home = await fixture('dictation');
+  const entries = history.days.flatMap((day, back) => day.entries.map((entry) => {
+    const at = new Date(entry.at);
+    const today = new Date();
+    at.setFullYear(today.getFullYear(), today.getMonth(), today.getDate() - back);
+    return { ...entry, text: entry.cleaned, at: at.toISOString() };
+  }));
+  ipcMain.handle('flowstate:history-recent', (_event, count) => entries.slice(0, count));
+  ipcMain.handle('flowstate:history-search', () => entries);
+  ipcMain.handle('flowstate:history-facets', () => ({
+    total: entries.length, languages: ['en', 'de', 'el'], apps: history.filters.apps,
+  }));
+  ipcMain.handle('flowstate:dict-list', () => fixture('dictionary'));
   ipcMain.handle('flowstate:config-get', () => publicConfig(config));
   ipcMain.handle('flowstate:llm-providers', () => LLM_PROVIDERS.map((provider) => ({
     id: provider.id,
@@ -112,8 +130,8 @@ async function main() {
     modelsDirectory: '%LOCALAPPDATA%\flowstate\models',
   }));
   ipcMain.handle('flowstate:insights-summary', () => ({
-    dictations: { period: 214, allTime: 1204 },
-    words: { period: 7302, allTime: 38912 },
+    dictations: { period: 9, allTime: 1204 },
+    words: { period: home.wordsToday, allTime: 38912 },
   }));
   ipcMain.handle('flowstate:mics-list', () => [
     { deviceId: 'default', label: 'Studio microphone', isDefault: true },
@@ -159,8 +177,8 @@ async function main() {
       try {
         await window.loadURL(target.toString());
         await window.webContents.executeJavaScript(ready(route), true);
-        // One more frame, so the route's entry animation has finished.
-        await new Promise((resolve) => setTimeout(resolve, 600));
+        // Until the page has arrived and the words have counted up.
+        await new Promise((resolve) => setTimeout(resolve, 2500));
         const file = `${name}-${theme}.png`;
         await fs.writeFile(path.join(directory, file), (await capture(window)).toPNG());
         console.log(`  ${file}`);

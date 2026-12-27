@@ -19,7 +19,7 @@ const {
  * and a long error line has somewhere to grow. tests/pill.test.js asserts the
  * CSS and this object still agree.
  *
- * `exitMs` is --dur-base plus a frame: main hides the window only after the
+ * `exitMs` is --dur-fast plus a frame: main hides the window only after the
  * renderer's exit animation has actually finished, otherwise the pill vanishes
  * instead of leaving.
  */
@@ -59,6 +59,8 @@ function createWindowManager({
   /* Called when the window is maximised or restored, so the custom titlebar can
      swap its glyph. main forwards this to the shell bridge. */
   onWindowState = () => {},
+  onPillState = () => {},
+  onPillAmplitude = () => {},
   /* Bounds are saved on a trailing debounce: a drag across the desktop fires
      hundreds of move events, and this is a JSON write. Event-driven, not a
      poll — nothing is scheduled unless the user moved something. */
@@ -377,11 +379,13 @@ function createWindowManager({
   }
 
   function setPillState(state, detail) {
+    onPillState(state);
     sendToPill('pill:state', { state, reason: detail && detail.reason });
   }
 
   /** Amplitude for the waveform, 0..1. Pushed at ~30Hz during `listening`. */
   function pushPillAmplitude(amplitude) {
+    onPillAmplitude(amplitude);
     sendToPill('pill:amplitude', amplitude);
   }
 
@@ -392,6 +396,7 @@ function createWindowManager({
    */
   function hidePill() {
     if (!pillWindow || pillWindow.isDestroyed()) return;
+    onPillState('idle');
     sendToPill('pill:visibility', false);
     exitTimer = cancel(exitTimer);
     exitTimer = timers.setTimeout(() => {

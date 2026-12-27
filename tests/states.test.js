@@ -44,8 +44,8 @@ test('an empty dictionary shows a real add-term action, not a bare list', () => 
   const html = dictionaryView.html(ctx, data);
 
   assert.match(html, /class="empty"/, 'no .empty markup was rendered');
-  assert.match(html, /No custom terms yet/);
-  assert.match(html, /<button type="button"[^>]*>[\s\S]*Add term/, 'no real add-term button');
+  assert.match(html, /No words yet/);
+  assert.match(html, /<button type="button"[^>]*>[\s\S]*Add word/, 'no real add button');
   assert.ok(!/href="#"/.test(html), 'an href="#" would drive the router home');
   assert.ok(!/<ul class="list">/.test(html), 'an empty screen still rendered the populated list');
 });
@@ -73,7 +73,7 @@ test('history distinguishes "nothing yet" from "no matches"', () => {
   const noMatches = historyView.html(ctx, {
     ...base, days: [], totals: { ...base.totals, dictations: 5, matching: 0 },
   });
-  assert.match(noMatches, /No dictations match/);
+  assert.match(noMatches, /Nothing found/);
   assert.ok(!/Nothing dictated yet/.test(noMatches), 'a filtered-empty search read as a brand new install');
 });
 
@@ -171,9 +171,9 @@ test('a model failure explains itself, not just its badge', () => {
 });
 
 test('cleanup enabled without an API key is named, not silently skipped', () => {
-  const SETTINGS_GENERAL_JS = read(VIEWS, 'settings-general.js');
-  assert.match(SETTINGS_GENERAL_JS, /apiKeyConfigured/);
-  assert.match(SETTINGS_GENERAL_JS, /data-cleanup-notice/);
+  const SETTINGS_CLEANUP_JS = read(VIEWS, 'settings-cleanup.js');
+  assert.match(SETTINGS_CLEANUP_JS, /apiKeyConfigured/);
+  assert.match(SETTINGS_CLEANUP_JS, /data-cleanup-notice/);
 });
 
 test('an invoke() rejection is shown as the reason, not Electron\'s own plumbing', () => {

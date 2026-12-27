@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Flowstate — the recording pill controller (issue #11)
+   Flowstate: the recording pill controller
 
    Vanilla JS, no framework, no bundler, no build step. Loaded as a classic
    script by pill.html and demo.html, and required directly by
@@ -44,9 +44,9 @@
      peripheral vision from its shape and colour alone. These strings are what
      the user sees when they do look, and what a screen reader announces. */
   var LABELS = {
-    'idle-armed': 'Ready',
+    'idle-armed': 'Get ready',
     listening: 'Listening',
-    thinking: 'Thinking',
+    thinking: 'Cleaning up',
     pasting: 'Pasted',
     error: 'Something went wrong',
   };
@@ -187,6 +187,7 @@
     var wave = stage.querySelector('[data-pill-wave]');
     var text = stage.querySelector('[data-pill-text]');
     var announce = stage.querySelector('[data-pill-announce]');
+    var time = stage.querySelector('[data-pill-time]');
 
     var waveform = createWaveform(opts.bars || BARS);
     var bars = [];
@@ -203,12 +204,21 @@
     var rendering = true;   // is the window itself showing anything at all
     var frame = null;
     var lastTs = 0;
+    var startedTs = null;   // when this dictation's first frame was drawn
+    var seconds = 0;
     var destroyed = false;
 
     function paint(values) {
       for (var i = 0; i < bars.length; i++) {
         bars[i].style.setProperty('--a', values[i].toFixed(3));
       }
+    }
+
+    /* Counted by the loop that draws the wave, so it needs no timer of its own
+       and stops with it. */
+    function paintTime(next) {
+      seconds = next;
+      if (time) time.textContent = Math.floor(next / 60) + ':' + String(next % 60).padStart(2, '0');
     }
 
     /* The loop earns its existence only in `listening`, and only while the
@@ -226,6 +236,9 @@
       var dt = lastTs ? ts - lastTs : SLOT_MS;
       lastTs = ts;
       paint(waveform.advance(dt, reducedMotion()));
+      if (startedTs === null) startedTs = ts;
+      var elapsed = Math.floor((ts - startedTs) / 1000);
+      if (elapsed !== seconds) paintTime(elapsed);
       frame = raf(tick);
     }
 
@@ -255,8 +268,7 @@
       var reason = detail && detail.reason ? String(detail.reason) : '';
       var label = state === 'error' && reason ? reason : LABELS[state];
       text.textContent = label;
-      /* aria-live only fires on a change, and the visible text is empty for
-         two of the five states, so the announcement lives in its own node. */
+      /* aria-live only fires on a change, and `listening` shows no words, so the announcement lives in its own node. */
       if (announce) announce.textContent = LABELS[state] + (reason ? ': ' + reason : '');
 
       /* Entering `listening` starts from silence rather than from whatever the
@@ -264,6 +276,8 @@
       if (state === 'listening' && was !== 'listening') {
         waveform.reset();
         paint(waveform.values());
+        startedTs = null;
+        paintTime(0);
       }
       sync();
     }
@@ -272,7 +286,7 @@
       waveform.push(amplitude);
     }
 
-    /** Entry (true) and exit (false) animation. 180ms, transform and opacity. */
+    /** Entry (true) and exit (false) animation, on transform and opacity. */
     function setVisible(next) {
       visible = Boolean(next);
       stage.setAttribute('data-visible', visible ? 'true' : 'false');

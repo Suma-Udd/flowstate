@@ -27,6 +27,7 @@ const CHANNELS = Object.freeze({
   modelCancelDownload: 'flowstate:model-cancel-download',
   modelProgress: 'flowstate:model-progress',
   dictationStateChanged: 'flowstate:dictation-state-changed',
+  dictationLevel: 'flowstate:dictation-level',
   dictationResult: 'flowstate:dictation-result',
   dictationTestRun: 'flowstate:dictation-test-run',
   historySearch: 'flowstate:history-search',
@@ -152,7 +153,7 @@ function validateConfigPatch(patch) {
 
   if ('asr' in patch) {
     requirePlainObject(patch.asr, 'asr');
-    requireKnownKeys(patch.asr, ['languages', 'unloadAfterMinutes', 'hotwords'], 'asr');
+    requireKnownKeys(patch.asr, ['languages', 'unloadAfterMinutes'], 'asr');
     result.asr = {};
     if ('languages' in patch.asr) {
       const languages = patch.asr.languages;
@@ -166,12 +167,6 @@ function validateConfigPatch(patch) {
         throw new TypeError('asr.languages must contain unique supported language codes.');
       }
       result.asr.languages = languages.slice();
-    }
-    if ('hotwords' in patch.asr) {
-      if (typeof patch.asr.hotwords !== 'boolean') {
-        throw new TypeError('asr.hotwords must be a boolean.');
-      }
-      result.asr.hotwords = patch.asr.hotwords;
     }
     if ('unloadAfterMinutes' in patch.asr) {
       result.asr.unloadAfterMinutes = requireInteger(
@@ -814,7 +809,7 @@ function createIpcBridge({
   /* --- insights: aggregates over the SQLite store (#30) ------------------
      The period is a closed set, so the renderer cannot ask for an arbitrary
      window; everything else is computed in SQL by insights.js. */
-  const INSIGHT_PERIODS = ['last7', 'last30', 'all'];
+  const INSIGHT_PERIODS = ['today', 'last7', 'last30', 'all'];
   function insightsStore() {
     const insights = getHistory?.()?.insights;
     if (!insights) throw new Error('Insights are not available yet.');
@@ -822,7 +817,7 @@ function createIpcBridge({
   }
   function requirePeriod(period, rest, label) {
     if (rest.length !== 0 || (period !== undefined && !INSIGHT_PERIODS.includes(period))) {
-      throw new TypeError(`${label} takes an optional period: last7, last30 or all.`);
+      throw new TypeError(`${label} takes an optional period: today, last7, last30 or all.`);
     }
     return period;
   }
@@ -1015,6 +1010,17 @@ function createIpcBridge({
     ? micPreview.onError((message) => sendToPreviewSubscriber(CHANNELS.micPreviewError, message))
     : () => {};
 
+  /* What the recording pill shows, mirrored to the open window so Home can
+     follow a dictation live. `state` is a pill state, or 'idle' once the pill
+     has gone. With no window open there is nobody to send to. */
+  function notifyDictationState(state) {
+    sendToWindows(CHANNELS.dictationStateChanged, { state });
+  }
+
+  function notifyDictationLevel(level) {
+    sendToWindows(CHANNELS.dictationLevel, level);
+  }
+
   function notifyDictationResult(result) {
     sendToWindows(CHANNELS.dictationResult, result);
   }
@@ -1038,7 +1044,9 @@ function createIpcBridge({
   return Object.freeze({
     dispose,
     updateConfig,
+    notifyDictationLevel,
     notifyDictationResult,
+    notifyDictationState,
     insertIntoScratchpad,
   });
 }

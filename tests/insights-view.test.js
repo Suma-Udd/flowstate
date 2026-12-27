@@ -25,21 +25,21 @@ function data(overrides = {}) {
 
 test('body renders every figure from the data and never an invented percentile', () => {
   const html = insights.body({ lib }, data());
-  assert.match(html, /Words fixed/);
-  assert.match(html, /No percentile/);
+  assert.match(html, /words fixed for you/);
+  assert.doesNotMatch(html, /percentile/i);
   assert.doesNotMatch(html, /Top \d/);
   assert.doesNotMatch(html, /style=|box-shadow/);
 });
 
-test('a period with no timed dictation shows a dash and no gauge fill', () => {
+test('a period with no timed dictation shows a dash, not a made-up speed', () => {
   const html = insights.body({ lib }, data({
     wpm: { median: null, percentile: null, sampleSize: 0, scaleMax: 200 },
     byApp: [],
     byLanguage: [],
   }));
-  assert.match(html, /No timed dictations in this period/);
+  assert.match(html, /Nothing timed in this period/);
   assert.match(html, /No dictations in this period/);
-  assert.doesNotMatch(html, /gauge-value/);
+  assert.match(html, /dots-num">-</);
 });
 
 test('a heatmap with no active days still lays out a full grid', () => {
@@ -53,8 +53,8 @@ test('a heatmap with no active days still lays out a full grid', () => {
 
 test('fresh install gets one honest prompt, not a grid of zeroes', () => {
   const html = insights.emptyAll(lib);
-  assert.match(html, /Start dictating/);
-  assert.doesNotMatch(html, /heat-cell|gauge/);
+  assert.match(html, /Go home/);
+  assert.doesNotMatch(html, /heat-cell|dots-num/);
 });
 
 test('the live shell has real period tabs and an empty body slot', () => {

@@ -14,7 +14,7 @@
     "languages": {
       "enabled": ["en", "de", "el"],
       "summary": "English · Deutsch · Ελληνικά",
-      "hint": "Parakeet auto-detects between the enabled languages. Fewer languages does not make it faster."
+      "hint": "Flowstate auto-detects between the enabled languages. Fewer languages does not make it faster."
     },
     "theme": {
       "mode": "system",
@@ -43,11 +43,11 @@
     "startMinimised": { "enabled": true, "hint": "Starts in the tray with no window." },
     "closeToTray": { "enabled": true, "hint": "Closing the window destroys it; Flowstate keeps running in the tray." },
     "model": {
-      "name": "Parakeet TDT 0.6B v3",
+      "name": "Cohere Transcribe 2 Nano",
       "quantisation": "int8",
       "sizeMb": 642,
       "status": "loaded",
-      "location": "%APPDATA%\\flowstate\\models\\parakeet-tdt-0.6b-v3-int8",
+      "location": "%APPDATA%\\flowstate\\models\\cohere-transcribe-2.0-nano-int8",
       "unloadAfterMinutes": 15,
       "unloadOptions": [5, 15, 30, 0],
       "unloadHint": "0 keeps the model resident. Unloading frees about 700 MB and costs one cold load."
@@ -71,7 +71,7 @@
     "appVersion": "0.1.0-dev",
     "electronVersion": "43.2.0",
     "nodeVersion": "22.20.0",
-    "modelVersion": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+    "modelVersion": "cohere-transcribe-2.0-nano-int8",
     "sherpaVersion": "1.13.4",
     "platform": "Windows 11 26200 · 8 cores · 16 GB",
     "configLocation": "%APPDATA%\\flowstate\\config.json",

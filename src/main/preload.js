@@ -30,6 +30,7 @@ const CHANNELS = Object.freeze({
   modelCancelDownload: 'flowstate:model-cancel-download',
   modelProgress: 'flowstate:model-progress',
   dictationStateChanged: 'flowstate:dictation-state-changed',
+  dictationLevel: 'flowstate:dictation-level',
   dictationResult: 'flowstate:dictation-result',
   dictationTestRun: 'flowstate:dictation-test-run',
   historySearch: 'flowstate:history-search',
@@ -149,6 +150,7 @@ contextBridge.exposeInMainWorld('flow', Object.freeze({
   dictation: Object.freeze({
     onStateChange: (callback) =>
       subscribe(CHANNELS.dictationStateChanged, callback),
+    onLevel: (callback) => subscribe(CHANNELS.dictationLevel, callback),
     onResult: (callback) => subscribe(CHANNELS.dictationResult, callback),
     testRun: () => ipcRenderer.invoke(CHANNELS.dictationTestRun),
   }),

@@ -1,9 +1,8 @@
 /* ==========================================================================
-   Scratchpad — somewhere to dictate when there is no other target.
+   Scratchpad: a blank page to talk into. Text is saved by main as you go.
 
-   The one screen that fills its pane instead of scrolling a document: the editor
-   is the scroll container, so the page furniture stays put while a long thought
-   scrolls underneath it. Hence `fill: true`.
+   The one screen that fills the window instead of scrolling a document: the
+   editor scrolls, the rest stays put. Hence `fill: true`.
    ========================================================================== */
 
 (function (root, factory) {
@@ -20,47 +19,23 @@
 
     html: function (ctx, d) {
       var lib = ctx.lib;
-      var icon = lib.icon;
       var live = Boolean(ctx.bridge && ctx.bridge.scratch);
 
-      /* With the real bridge the text arrives from main in mount(); the fixture
-         is only the shape (and what the mockups and tests render). */
-      var text = live ? '' : d.text;
-      var caption = live ? 'Autosaved continuously' : 'Autosaved continuously · ' + d.savedRelative;
-
-      return ''
-        + '<header class="page-head">'
-        + '<div>'
-        + '<h1 class="page-title">Scratchpad</h1>'
-        + '<p class="page-sub">Somewhere to dictate when there is no other target.'
-        + ' Dictating here inserts at the caret with no clipboard round-trip.</p>'
-        + '</div>'
-        + '<div class="page-actions">'
-        + '<button type="button" class="btn" data-copy>' + icon('copy') + '<span>Copy all</span></button>'
-        + '<button type="button" class="btn" data-export>' + icon('download')
-        + '<span>Export .txt</span></button>'
-        + '<button type="button" class="btn is-danger" data-clear>' + icon('trash')
-        + '<span data-clear-label>Clear</span></button>'
-        + '<button type="button" class="btn" data-clear-cancel hidden>'
-        + '<span>Keep it</span></button>'
-        + '</div>'
-        + '</header>'
-
-        + '<div class="editor-wrap">'
-        + '<label class="visually-hidden" for="pad">Scratchpad</label>'
-        + '<textarea class="editor" id="pad" spellcheck="false" data-pad'
-        + (live ? ' readonly' : '') + '>'
-        + lib.esc(text) + '</textarea>'
-        + '</div>'
-
+      /* With the real bridge the text arrives from main in mount(), and the
+         field is read-only until it has. */
+      return lib.pageHead('Scratchpad', '',
+          '<a class="btn is-quiet" href="#/settings/about">Back to settings</a>')
+        + '<textarea class="editor" aria-label="Scratchpad" placeholder="Type here, or hold your keys and talk."'
+        + ' spellcheck="false" data-pad' + (live ? ' readonly' : '') + '>' + lib.esc(live ? '' : d.text) + '</textarea>'
         + '<footer class="editor-foot">'
-        + '<div class="counts">'
-        + '<span><strong class="num" data-words></strong> words</span>'
-        + '<span><strong class="num" data-chars></strong> characters</span>'
-        + '<span><strong class="num" data-lines></strong> paragraphs</span>'
-        + '</div>'
-        + '<p class="caption" data-pad-status role="status">' + lib.esc(caption) + '</p>'
-        + '</footer>';
+        + '<div class="counts"><span><strong class="num" data-words></strong> words</span>'
+        + '<span data-pad-status role="status">Saves on its own</span></div>'
+        + '<div class="btn-row">'
+        + '<button type="button" class="btn is-quiet" data-clear-cancel hidden>Keep it</button>'
+        + '<button type="button" class="btn is-quiet is-danger" data-clear><span data-clear-label>Clear</span></button>'
+        + '<button type="button" class="btn" data-export>Save as file</button>'
+        + '<button type="button" class="btn is-primary" data-copy>Copy all</button>'
+        + '</div></footer>';
     },
 
     mount: function (root, ctx) {
@@ -68,8 +43,6 @@
       var scratch = ctx.bridge && ctx.bridge.scratch;
       var pad = root.querySelector('[data-pad]');
       var wordsOut = root.querySelector('[data-words]');
-      var charsOut = root.querySelector('[data-chars]');
-      var linesOut = root.querySelector('[data-lines]');
       var statusOut = root.querySelector('[data-pad-status]');
       var copyBtn = root.querySelector('[data-copy]');
       var exportBtn = root.querySelector('[data-export]');
@@ -84,15 +57,8 @@
       var gone = false;
       var unsubscribe = null;
 
-      /* Counts are computed from the text, never read from the fixture. A stored
-         count is a count that can lie the moment anyone types. */
       function recount() {
-        var text = pad.value;
-        wordsOut.textContent = lib.num(lib.words(text));
-        charsOut.textContent = lib.num(text.length);
-        linesOut.textContent = lib.num(
-          text.split(/\n{2,}/).filter(function (part) { return part.trim().length; }).length
-        );
+        wordsOut.textContent = lib.num(lib.words(pad.value));
       }
 
       function say(message) { if (statusOut) statusOut.textContent = message; }
@@ -103,7 +69,7 @@
       }
 
       function problem(error) {
-        return error && error.message ? error.message : 'unknown error';
+        return lib.ipcErrorMessage(error);
       }
 
       /* Saves are chained by main, so the latest call always wins; here we only
@@ -115,17 +81,17 @@
         dirty = false;
         say('Saving…');
         return scratch.set(pad.value).then(function (saved) {
-          if (!gone && !dirty) say('Saved · ' + clock(saved && saved.updatedAt));
+          if (!gone && !dirty) say('Saved at ' + clock(saved && saved.updatedAt));
         }).catch(function (error) {
           dirty = true;
-          if (!gone) say('Could not save · ' + problem(error));
+          if (!gone) say('Could not save: ' + problem(error));
         });
       }
 
       function schedule() {
         if (!scratch) return;
         dirty = true;
-        say('Unsaved changes');
+        say('Typing…');
         clearTimeout(saveTimer);
         saveTimer = setTimeout(save, SAVE_DELAY);
       }
@@ -157,7 +123,7 @@
         if (!pad.value.length) return;
         if (!clearBtn.hasAttribute('data-confirm')) {
           clearBtn.setAttribute('data-confirm', 'true');
-          clearLabel.textContent = 'Confirm clear';
+          clearLabel.textContent = 'Yes, clear it';
           cancelBtn.hidden = false;
           confirmTimer = setTimeout(resetClear, 5000);
           return;
@@ -174,17 +140,17 @@
         if (!scratch) return;
         dirty = true;
         save().then(function () { return scratch[action](); }).then(done).catch(function (error) {
-          say('Failed · ' + problem(error));
+          say('That did not work: ' + problem(error));
         });
       }
 
       function onCopy() {
-        afterSave('copy', function () { say('Copied all'); });
+        afterSave('copy', function () { say('Copied'); });
       }
 
       function onExport() {
         afterSave('export', function (result) {
-          if (result && result.saved) say('Exported · ' + result.fileName);
+          if (result && result.saved) say('Saved as ' + result.fileName);
         });
       }
 
@@ -201,13 +167,13 @@
           pad.value = doc.text;
           pad.removeAttribute('readonly');
           recount();
-          say(doc.updatedAt ? 'Saved · ' + clock(doc.updatedAt) : 'Autosaved continuously');
+          say(doc.updatedAt ? 'Saved at ' + clock(doc.updatedAt) : 'Saves on its own');
           pad.focus();
           pad.setSelectionRange(pad.value.length, pad.value.length);
           unsubscribe = scratch.onInsert(insertAtCaret);
           return scratch.setActive(true);
         }).catch(function (error) {
-          say('Could not open · ' + problem(error));
+          say('Could not open: ' + problem(error));
         });
       }
 

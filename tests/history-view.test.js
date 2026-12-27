@@ -33,6 +33,5 @@ test('days are labelled Today and Yesterday relative to now', () => {
 test('the live shell renders when a bridge with facets exists', () => {
   const live = history.html({ lib, bridge: { history: { facets() {} } } }, null);
   assert.match(live, /data-search/);
-  assert.match(live, /data-retention/);
   assert.doesNotMatch(live, /style=|box-shadow/);
 });
