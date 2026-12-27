@@ -9,7 +9,7 @@ permissions:
 jobs:
   look:
     runs-on: windows-latest
-    timeout-minutes: 14
+    timeout-minutes: 12
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -70,6 +70,12 @@ jobs:
             [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string n);
             static P keep; public static List<string> Seen = new List<string>();
             public static bool Hook() { keep = (c, w, l) => { Seen.Add(w.ToInt32().ToString("x") + " vk=" + Marshal.ReadInt32(l).ToString("x") + " flags=" + Marshal.ReadInt32(l, 8).ToString("x") + " ctrl=" + (GetAsyncKeyState(0xa2) & 0x8000) + " win=" + (GetAsyncKeyState(0x5b) & 0x8000)); return CallNextHookEx(IntPtr.Zero, c, w, l); }; return SetWindowsHookEx(13, keep, GetModuleHandle(null), 0) != IntPtr.Zero; }
+            [StructLayout(LayoutKind.Sequential)] public struct PT { public int x, y; }
+            [DllImport("user32.dll")] static extern bool GetCursorPos(out PT p);
+            [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+            [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+            [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+            public static string Under() { PT p; GetCursorPos(out p); var h = WindowFromPoint(p); var r = GetAncestor(h, 2); uint id; GetWindowThreadProcessId(h, out id); var c = new StringBuilder(200); GetClassName(h, c, 200); return "cursor " + p.x + "," + p.y + " over " + h + " root " + r + " pid=" + id + " " + c + " button=" + GetAsyncKeyState(1); }
             public static string Front() { var h = GetForegroundWindow(); uint p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(200); GetWindowText(h, s, 200); return h + " pid=" + p + " " + s; }
           }'
           function Wait-Ui($ms) { $until = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $until) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 } }
@@ -79,36 +85,28 @@ jobs:
           $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
           $voice.SetOutputToWaveFile("$pwd\spoken.wav", $format); $voice.Speak('Please send me the report before the meeting on Friday.'); $voice.Dispose()
           $env:FLOWSTATE_TEST_WAV = "$pwd\spoken.wav"
-          Start-Process $exe; Wait-Ui 12000; Procs
-          Write-Host "Front before the form: $([N]::Front())"
-          $form = New-Object Windows.Forms.Form -Property @{ Text = 'Paste here'; Width = 700; Height = 300; TopMost = $true }
-          $box = New-Object Windows.Forms.TextBox -Property @{ Multiline = $true; Dock = 'Fill' }
-          $form.Controls.Add($box); $form.Show(); $form.Activate(); [void][N]::SetForegroundWindow($form.Handle); [void]$box.Focus()
-          Wait-Ui 500
-          function Try-Keys($name, $gap) {
-            [N]::Seen.Clear(); $box.Text = ''
-            Write-Host "-- $name. Front: $([N]::Front()), form is $($form.Handle)"
-            [N]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Wait-Ui $gap; [N]::keybd_event(0x5b, 0, 1, [UIntPtr]::Zero)
-            Wait-Ui 1400; Pic "$name-held"
-            Write-Host "held: ctrl=$([N]::GetAsyncKeyState(0xa2)) win=$([N]::GetAsyncKeyState(0x5b)) front $([N]::Front())"
-            [N]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Wait-Ui $gap; [N]::keybd_event(0x5b, 0, 3, [UIntPtr]::Zero)
-            Wait-Ui 9000; Pic "$name-after"
-            [N]::Seen | ForEach-Object { Write-Host "   $_" }
-            Write-Host "text: '$($box.Text)' front $([N]::Front())"
-            Get-Content "$env:APPDATA\flowstate\logs\flowstate.log" -Tail 4 -ErrorAction SilentlyContinue
-          }
-          [void][N]::SetCursorPos($form.Left + 200, $form.Top + 150); [N]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [N]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Wait-Ui 500
-          $hits = 0
-          foreach ($gap in 0, 0, 40) {
-            $box.Text = ''
-            if ($gap) { [N]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds $gap; [N]::keybd_event(0x5b, 0, 1, [UIntPtr]::Zero) }
-            else { [N]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [N]::keybd_event(0x5b, 0, 1, [UIntPtr]::Zero) }
-            Wait-Ui 700
+          [N]::Hook()
+          foreach ($way in 'click', 'click', 'foreground', 'foreground', 'click', 'foreground') {
+            [N]::Seen.Clear()
+            Start-Process $exe; Wait-Ui 12000
+            Write-Host "=== $way. Front: $([N]::Front())"
+            $form = New-Object Windows.Forms.Form -Property @{ Text = 'Paste here'; Width = 700; Height = 300; TopMost = $true }
+            $box = New-Object Windows.Forms.TextBox -Property @{ Multiline = $true; Dock = 'Fill' }
+            $form.Controls.Add($box); $form.Show()
+            if ($way -eq 'foreground') { $form.Activate(); Write-Host "asked: $([N]::SetForegroundWindow($form.Handle))"; [void]$box.Focus() }
+            Wait-Ui 500
+            Write-Host "form $($form.Handle) at $($form.Left),$($form.Top) front $([N]::Front())"
+            [void][N]::SetCursorPos($form.Left + 200, $form.Top + 150); Write-Host ([N]::Under())
+            [N]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [N]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Wait-Ui 500
+            Write-Host "clicked: front $([N]::Front()) $([N]::Under())"
+            [N]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [N]::keybd_event(0x5b, 0, 1, [UIntPtr]::Zero)
+            Wait-Ui 700; Pic "$way-$([N]::Seen.Count)"
             [N]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); [N]::keybd_event(0x5b, 0, 3, [UIntPtr]::Zero)
-            Wait-Ui 3500
-            Write-Host "RAPID gap=$gap text='$($box.Text)' front $([N]::Front())"
+            Wait-Ui 3000
+            Write-Host "RESULT $way text='$($box.Text)' keys seen by my own hook: $([N]::Seen.Count)"
+            [N]::Seen | ForEach-Object { Write-Host "   $_" }
+            $form.Close(); Get-Process Flowstate | Stop-Process -Force; Wait-Ui 2000
           }
-          Procs
           ./diag.ps1 'end'
           Get-Content "$env:APPDATA\flowstate\logs\flowstate.log" -Tail 12
           Get-ChildItem "$env:RUNNER_TEMP\e2e\*.png" | ForEach-Object { $image = [Drawing.Image]::FromFile($_.FullName); $small = New-Object Drawing.Bitmap $image, ([int]($image.Width * .7)), ([int]($image.Height * .7)); $stream = New-Object IO.MemoryStream; $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg); Write-Host "PICTURE $($_.BaseName) $([Convert]::ToBase64String($stream.ToArray()))" }
