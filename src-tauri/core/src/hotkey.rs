@@ -87,10 +87,6 @@ fn name_of(code: u16) -> Option<String> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Signal {
-    /// The first key is down: the microphone can start opening.
-    Arm,
-    /// It turned out to be something else, such as Ctrl+C.
-    Disarm,
     Down,
     Up,
     /// The keys pressed for a new shortcut, or why they cannot be used.
@@ -107,7 +103,6 @@ struct Rebind {
 pub struct Latch {
     chord: Vec<String>,
     pressed: BTreeSet<u16>,
-    armed: bool,
     active: bool,
     rebind: Option<Rebind>,
 }
@@ -117,7 +112,6 @@ impl Latch {
         Self {
             chord,
             pressed: BTreeSet::new(),
-            armed: false,
             active: false,
             rebind: None,
         }
@@ -135,12 +129,7 @@ impl Latch {
 
     fn let_go(&mut self) -> Option<Signal> {
         self.pressed.clear();
-        let armed = std::mem::take(&mut self.armed);
-        if std::mem::take(&mut self.active) {
-            Some(Signal::Up)
-        } else {
-            armed.then_some(Signal::Disarm)
-        }
+        std::mem::take(&mut self.active).then_some(Signal::Up)
     }
 
     pub fn start_rebind(&mut self) -> Result<(), String> {
@@ -205,17 +194,8 @@ impl Latch {
             return None;
         }
         if down && self.complete() {
-            self.armed = false;
             self.active = true;
             return Some(Signal::Down);
-        }
-        let own_key = name_of(code).is_some_and(|name| self.chord.contains(&name));
-        if down && own_key {
-            return (!std::mem::replace(&mut self.armed, true)).then_some(Signal::Arm);
-        }
-        if self.armed && (down || !self.chord.iter().any(|key| self.holds(key))) {
-            self.armed = false;
-            return Some(Signal::Disarm);
         }
         None
     }
@@ -251,25 +231,25 @@ mod tests {
     #[test]
     fn holds_and_lets_go_in_either_order() {
         let mut latch = latch();
-        assert_eq!(latch.handle(CTRL, true, all), Some(Signal::Arm));
+        assert_eq!(latch.handle(CTRL, true, all), None);
         assert_eq!(latch.handle(CTRL, true, all), None, "key repeat");
         assert_eq!(latch.handle(WIN, true, all), Some(Signal::Down));
         assert_eq!(latch.handle(WIN, true, all), None, "key repeat");
         assert_eq!(latch.handle(CTRL, false, all), Some(Signal::Up));
         assert_eq!(latch.handle(WIN, false, all), None);
-        assert_eq!(latch.handle(WIN, true, all), Some(Signal::Arm));
+        assert_eq!(latch.handle(WIN, true, all), None);
         assert_eq!(latch.handle(CTRL, true, all), Some(Signal::Down));
     }
 
+    /// An open microphone spoils the sound of a Bluetooth headset, so a part
+    /// of the shortcut must not say anything yet.
     #[test]
-    fn an_ordinary_shortcut_closes_the_microphone_again() {
+    fn an_ordinary_shortcut_does_nothing() {
         let mut latch = latch();
-        latch.handle(CTRL, true, all);
-        assert_eq!(latch.handle(C, true, all), Some(Signal::Disarm));
+        assert_eq!(latch.handle(CTRL, true, all), None);
+        assert_eq!(latch.handle(C, true, all), None);
         assert_eq!(latch.handle(C, false, all), None);
         assert_eq!(latch.handle(CTRL, false, all), None);
-        latch.handle(CTRL, true, all);
-        assert_eq!(latch.handle(CTRL, false, all), Some(Signal::Disarm));
     }
 
     #[test]

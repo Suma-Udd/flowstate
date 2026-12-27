@@ -21,7 +21,7 @@
   var RECENT = 4;
   var HEADLINE = { listening: 'Listening', thinking: 'Cleaning up', pasting: 'Pasting' };
   var DISPLAY = { listening: 'voice', thinking: 'thinking' };
-  var MIC_IDLE = ['Mic only when you talk', 'It closes about 30 seconds after you let go'];
+  var MIC_IDLE = ['Mic only when you talk', 'It turns off when you let go'];
   var MIC_LIVE = ['Mic is on', 'Let go of the keys to stop'];
   var DOWNLOADING = { downloading: 'Getting the speech model', verifying: 'Checking the speech model', installing: 'Unpacking the speech model' };
 

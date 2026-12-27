@@ -1,6 +1,6 @@
-//! The microphone. It is opened when the shortcut begins, kept open for 30
-//! seconds after a dictation so the next one starts at once, then closed.
-//! Outside of that Flowstate never listens.
+//! The microphone. It is opened when the whole shortcut is held and closed as
+//! soon as it is let go. An open microphone drops a Bluetooth headset out of
+//! stereo, so Flowstate never holds it for longer than that.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -15,11 +15,6 @@ use serde_json::{json, Value};
 use crate::dictation::Event;
 use crate::flow::{lock, Flow};
 
-const WARM_HOLD: Duration = Duration::from_secs(30);
-/// The first key of the shortcut opens the microphone early. If the rest of
-/// the shortcut never comes it closes again soon.
-const EARLY_HOLD: Duration = Duration::from_millis(1500);
-const PREROLL_MS: usize = 250;
 /// Sound that is still on its way when the shortcut is let go.
 const TAIL: Duration = Duration::from_millis(80);
 const FIRST_SOUND_LIMIT: Duration = Duration::from_secs(5);
@@ -55,10 +50,6 @@ impl Audio {
 }
 
 pub enum Request {
-    /// The shortcut may be coming.
-    Arm(Option<String>),
-    /// It was an ordinary key press after all.
-    Disarm,
     Begin(Option<String>),
     Finish,
     Cancel,
@@ -208,67 +199,42 @@ impl Meter {
     }
 }
 
-#[derive(Default)]
-struct Buffer {
-    samples: Vec<f32>,
-    recording: bool,
-}
-
 struct Open {
     _stream: cpal::Stream,
-    device: Option<String>,
     rate: u32,
-    buffer: Arc<Mutex<Buffer>>,
+    samples: Arc<Mutex<Vec<f32>>>,
     flowing: Arc<AtomicBool>,
     broken: Arc<AtomicBool>,
 }
 
 impl Open {
-    fn new(device: Option<String>) -> Result<Self, Failure> {
-        let buffer = Arc::new(Mutex::new(Buffer::default()));
+    fn new(device: Option<&str>) -> Result<Self, Failure> {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
         let flowing = Arc::new(AtomicBool::new(false));
         let broken = Arc::new(AtomicBool::new(false));
-        let (sink, flag) = (buffer.clone(), flowing.clone());
+        let (sink, flag) = (recorded.clone(), flowing.clone());
         let mut meter = Meter::new();
         let heard = move |samples: &[f32]| {
-            let mut buffer = lock(&sink);
-            buffer.samples.extend_from_slice(samples);
-            if buffer.recording {
-                if let Some(level) = meter.add(samples) {
-                    LEVEL.store(level.to_bits(), Ordering::Relaxed);
-                }
-            } else if buffer.samples.len() > MOST_IDLE_SAMPLES {
-                buffer.samples.drain(..MOST_IDLE_SAMPLES / 2);
+            lock(&sink).extend_from_slice(samples);
+            if let Some(level) = meter.add(samples) {
+                LEVEL.store(level.to_bits(), Ordering::Relaxed);
             }
             flag.store(true, Ordering::Release);
         };
-        let (stream, rate) = stream(device.as_deref(), heard, broken.clone())?;
+        let (stream, rate) = stream(device, heard, broken.clone())?;
         Ok(Self {
             _stream: stream,
-            device,
             rate,
-            buffer,
+            samples: recorded,
             flowing,
             broken,
         })
     }
 
-    /// Keeps the last moment before the shortcut, so the first word is whole.
-    fn record(&self) {
-        let mut buffer = lock(&self.buffer);
-        let keep = self.rate as usize * PREROLL_MS / 1000;
-        let extra = buffer.samples.len().saturating_sub(keep);
-        buffer.samples.drain(..extra);
-        buffer.recording = true;
-    }
-
-    fn stop(&self) -> Audio {
-        let mut buffer = lock(&self.buffer);
-        buffer.recording = false;
-        LEVEL.store(0, Ordering::Relaxed);
+    fn take(&self) -> Audio {
         Audio {
             rate: self.rate,
-            samples: std::mem::take(&mut buffer.samples),
+            samples: std::mem::take(&mut lock(&self.samples)),
         }
     }
 
@@ -280,8 +246,6 @@ impl Open {
         self.broken.load(Ordering::Acquire)
     }
 }
-
-const MOST_IDLE_SAMPLES: usize = 96_000;
 
 /// `FLOWSTATE_TEST_WAV` replaces the microphone with a sound file, so the
 /// automatic check can run on a machine that has none.
@@ -308,8 +272,6 @@ struct Wish {
 struct Machine<'a> {
     flow: &'a Flow,
     mic: Option<Open>,
-    close_at: Option<Instant>,
-    early: bool,
     wish: Option<Wish>,
 }
 
@@ -317,8 +279,6 @@ pub fn run(flow: &Flow, requests: Receiver<Request>) {
     let mut machine = Machine {
         flow,
         mic: None,
-        close_at: None,
-        early: false,
         wish: None,
     };
     loop {
@@ -339,12 +299,13 @@ impl Machine<'_> {
     /// How long nothing has to be done. `None` with the microphone closed, so
     /// an idle Flowstate does not wake up at all.
     fn wait(&self) -> Option<Duration> {
-        let until = |at: Instant| at.saturating_duration_since(Instant::now());
         match &self.wish {
-            Some(wish) if !wish.started => Some(wish.retry_at.map_or(Duration::from_millis(5), until)),
+            Some(wish) if !wish.started => Some(wish.retry_at.map_or(Duration::from_millis(5), |at| {
+                at.saturating_duration_since(Instant::now())
+            })),
             // A microphone that is unplugged while talking has to be noticed.
             Some(_) => Some(Duration::from_millis(250)),
-            None => self.close_at.map(until),
+            None => None,
         }
     }
 
@@ -354,28 +315,10 @@ impl Machine<'_> {
 
     fn handle(&mut self, request: Request) {
         match request {
-            Request::Arm(device) => {
-                if self.wish.is_none() && !self.usable(&device) && from_file().is_none() {
-                    // Only a head start: a real problem shows when it is used.
-                    self.mic = Open::new(device).ok();
-                    self.early = self.mic.is_some();
-                    self.close_at = self.mic.is_some().then(|| Instant::now() + EARLY_HOLD);
-                }
-            }
-            Request::Disarm => {
-                if self.early && self.wish.is_none() {
-                    self.close();
-                }
-            }
             Request::Begin(device) => {
-                self.early = false;
-                self.close_at = None;
                 if from_file().is_some() {
                     self.send(Event::MicStarted);
                     return;
-                }
-                if !self.usable(&device) {
-                    self.close();
                 }
                 self.wish = Some(Wish {
                     device,
@@ -397,61 +340,46 @@ impl Machine<'_> {
             }
             Request::Cancel => {
                 self.wish = None;
-                if let Some(mic) = &self.mic {
-                    mic.stop();
-                    self.close_at = Some(Instant::now() + WARM_HOLD);
-                }
+                self.close();
             }
         }
     }
 
-    fn usable(&self, device: &Option<String>) -> bool {
-        self.mic.as_ref().is_some_and(|mic| mic.device == *device && !mic.is_broken())
-    }
-
     fn close(&mut self) {
         self.mic = None;
-        self.close_at = None;
-        self.early = false;
+        LEVEL.store(0, Ordering::Relaxed);
     }
 
     fn open(&mut self) {
         let Some(wish) = &mut self.wish else { return };
         wish.retry_at = None;
-        if self.mic.is_none() {
-            match Open::new(wish.device.clone()) {
-                Ok(mic) => self.mic = Some(mic),
-                Err(failure) => {
-                    // Never a device name: people paste this file into public
-                    // bug reports.
-                    self.flow.log.note(&format!(
-                        "Microphone could not be opened ({}) after {} ms, device={}, attempt={}",
-                        failure.detail,
-                        wish.since.elapsed().as_millis(),
-                        if wish.device.is_some() { "chosen" } else { "default" },
-                        wish.tries + 1
-                    ));
-                    match REFUSED_RETRIES.get(wish.tries).filter(|_| failure.refused) {
-                        Some(wait) => {
-                            wish.tries += 1;
-                            wish.retry_at = Some(Instant::now() + *wait);
-                            wish.refusal = Some(failure.message);
-                        }
-                        None => self.fail(failure.message),
+        match Open::new(wish.device.as_deref()) {
+            Ok(mic) => self.mic = Some(mic),
+            Err(failure) => {
+                // Never a device name: people paste this file into public
+                // bug reports.
+                self.flow.log.note(&format!(
+                    "Microphone could not be opened ({}) after {} ms, device={}, attempt={}",
+                    failure.detail,
+                    wish.since.elapsed().as_millis(),
+                    if wish.device.is_some() { "chosen" } else { "default" },
+                    wish.tries + 1
+                ));
+                match REFUSED_RETRIES.get(wish.tries).filter(|_| failure.refused) {
+                    Some(wait) => {
+                        wish.tries += 1;
+                        wish.retry_at = Some(Instant::now() + *wait);
+                        wish.refusal = Some(failure.message);
                     }
-                    return;
+                    None => self.fail(failure.message),
                 }
             }
-        }
-        if let Some(mic) = &self.mic {
-            mic.record();
         }
     }
 
     fn fail(&mut self, message: String) {
         self.wish = None;
         self.close();
-        LEVEL.store(0, Ordering::Relaxed);
         self.send(Event::MicFailed(message));
     }
 
@@ -484,18 +412,19 @@ impl Machine<'_> {
                 self.flow.log.note("The microphone opened but sent no sound.");
                 self.fail("The microphone sent no sound.".into());
                 return;
+            } else if !wish.started && wish.let_go {
+                // Nothing was recorded, so there is nothing to wait for.
+                self.fail("The microphone was not on yet. Hold the keys a little longer.".into());
+                return;
             }
             if wish.started && wish.let_go {
                 thread::sleep(TAIL);
-                let audio = mic.stop();
+                let audio = mic.take();
                 self.wish = None;
-                self.close_at = Some(Instant::now() + WARM_HOLD);
+                // First the sound, so closing never delays the text.
                 self.send(Event::Recorded(audio));
+                self.close();
             }
-        } else if self.close_at.is_some_and(|at| Instant::now() >= at)
-            || self.mic.as_ref().is_some_and(Open::is_broken)
-        {
-            self.close();
         }
     }
 }

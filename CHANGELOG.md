@@ -9,6 +9,7 @@ All notable changes to Flowstate. The format follows [Keep a Changelog](https://
 - Much smaller and lighter: the download is about 7 MB instead of 108 MB, and with the window closed the app itself needs only a few MB of memory. The speech model still needs about 500 MB while it is loaded.
 - The recording pill is drawn by the app itself instead of by a browser window, with the same look.
 - If you had picked a microphone in Settings, General, pick it again after the update. Until then Flowstate uses the Windows default.
+- The microphone turns off as soon as you let go of the keys, instead of 30 seconds later. It also no longer opens for a moment when you press only a part of the shortcut, such as Ctrl in Ctrl+C. Bluetooth headsets go back to their normal sound sooner. Start talking when "Get ready" is gone from the pill: a Bluetooth microphone can need a moment to turn on.
 
 ### Removed
 - Electron, and with it Chromium and Node.js. The window now uses the WebView2 that is part of Windows.
