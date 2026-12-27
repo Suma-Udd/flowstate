@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   expandSnippets,
+  fixCodingWords,
   repairDictionary,
   runPipeline,
 } = require('../src/main/pipeline');
@@ -161,4 +162,71 @@ test('an exact sounds-like phrase is repaired even when it is spelled far from t
   ]);
   assert.equal(result.text, "It's running the DeepSeek API anyways.");
   assert.deepEqual(result.corrections.map((entry) => entry.from), ['deep C KPI']);
+});
+
+test('dictionary repair joins a name that was heard as separate words', () => {
+  const terms = [{ id: 'fs', term: 'Flowstate' }, { id: 'its', term: 'Itis' }];
+  const result = repairDictionary('I opened flow state, and Flow-State works. It is fine.', terms);
+  assert.equal(result.text, 'I opened Flowstate, and Flowstate works. It is fine.');
+  assert.deepEqual(result.corrections.map((entry) => entry.id), ['fs', 'fs']);
+});
+
+test('words split by punctuation are not joined into a dictionary name', () => {
+  const text = 'Go with the flow. State your name.';
+  assert.equal(repairDictionary(text, [{ term: 'Flowstate' }]).text, text);
+});
+
+test('coding words are spelled right however they were heard', () => {
+  for (const [heard, written] of [
+    ['push it to git hub and open VS code', 'push it to GitHub and open VS Code'],
+    ['Pie torch and num pie, please.', 'PyTorch and NumPy, please.'],
+    ['a type script app with next js', 'a TypeScript app with Next.js'],
+    ['run cube control on the cooper netties cluster', 'run kubectl on the Kubernetes cluster'],
+    ['postgres q l or post gres', 'PostgreSQL or Postgres'],
+    ['the rest api returns jay son', 'the REST API returns JSON'],
+    ['written in c plus plus', 'written in C++'],
+    ['GitHub, TypeScript, Node.js and C++ stay.', 'GitHub, TypeScript, Node.js and C++ stay.'],
+  ]) {
+    assert.equal(fixCodingWords(heard), written);
+  }
+});
+
+test('normal talk, addresses and names are not turned into coding words', () => {
+  for (const text of [
+    'I wrote my sequel and it was a fire base.',
+    'Our local host played in C sharp on a super base.',
+    'Open github.com/user/javascript-app or my_api.',
+    'The capital was rapid and the rest is history.',
+    'Ich habe heute keine Zeit, bis morgen.',
+  ]) {
+    assert.equal(fixCodingWords(text), text);
+  }
+});
+
+test('ambiguous phrases count in a code editor, and a terminal keeps its lower case', () => {
+  assert.equal(fixCodingWords('use my sequel and c sharp', { executable: 'Code.exe' }), 'use MySQL and C#');
+  assert.equal(
+    fixCodingWords('npm install typescript on local host', { executable: 'WindowsTerminal.exe' }),
+    'npm install typescript on localhost'
+  );
+});
+
+test('the pipeline hands corrected coding words to cleanup and keeps the raw text', async () => {
+  const result = await runPipeline({
+    rawText: 'I use pie torch',
+    language: 'en',
+    cleanup: async (text) => ({ text: `${text}.` }),
+  });
+  assert.equal(result.text, 'I use PyTorch.');
+  assert.equal(result.stages.raw, 'I use pie torch');
+});
+
+test('a snippet saved the way it is heard still expands', async () => {
+  const result = await runPipeline({
+    rawText: 'send my git hub link',
+    snippets: [{ id: 'gh', trigger: 'git hub link', expansion: 'https://example.test/me' }],
+    language: 'en',
+    cleanup: async (text) => ({ text }),
+  });
+  assert.equal(result.text, 'send my https://example.test/me');
 });

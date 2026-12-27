@@ -10,7 +10,7 @@ const download = document.querySelector('[data-download]');
 
 const COPY = Object.freeze({
   checking: ['Checking local files…', 'Verifying the model cache.'],
-  missing: ['Preparing download…', 'About 488 MB to download and roughly 650 MB on disk.'],
+  missing: ['Preparing download…', 'About 520 MB, downloaded once.'],
   corrupt: ['A fresh copy is needed', 'The local model did not pass its integrity check.'],
   downloading: ['Downloading speech recognition…', 'You can cancel and resume from this point later.'],
   verifying: ['Verifying the download…', 'Checking the SHA-256 integrity digest.'],

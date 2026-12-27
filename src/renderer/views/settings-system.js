@@ -13,7 +13,7 @@
 
   /* src/main/model-manager.js getState().phase, in words. */
   var PHASE = {
-    ready: 'Parakeet v3, ready to go.',
+    ready: 'Cohere Transcribe 2 Nano, ready to go.',
     downloading: 'Downloading',
     verifying: 'Checking the download',
     installing: 'Unpacking',

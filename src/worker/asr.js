@@ -4,19 +4,19 @@ const { availableParallelism } = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { MODEL_NAME } = require('../shared/model-manifest');
-const { DEFAULT_HOTWORDS_SCORE, ensureBpeVocab } = require('./hotwords');
 
 const SAMPLE_RATE = 16_000;
-const VAD_WINDOW_SIZE = 512;
+const DEFAULT_LANGUAGES = Object.freeze(['en', 'de', 'el']);
 const DEFAULT_MODELS_DIRECTORY = path.resolve(__dirname, '..', '..', 'models');
 
-// Parakeet TDT transcribes all 25 of its languages but reports none, so the
-// cleanup prompt's language lock depends on this classifier. Function words
-// are what separate English from German in a single sentence; words both
-// languages share ("in", "was", "will", "also", "man", "so", "um", "er",
-// "okay") are deliberately left out. An ambiguous transcript stays unknown
-// (''), which makes cleanup fall back to the raw text: a skipped cleanup is
-// harmless, a wrong language lock is the drift gate G3 forbids.
+// The model has to be told the language and never reports one, so the language
+// is read back from the words it wrote. The cleanup prompt's language lock
+// depends on the same answer. Function words are what separate English from
+// German in a single sentence; words both languages share ("in", "was",
+// "will", "also", "man", "so", "um", "er", "okay") are deliberately left out.
+// An ambiguous transcript stays unknown (''), which makes cleanup fall back to
+// the raw text: a skipped cleanup is harmless, a wrong language lock is the
+// drift gate G3 forbids.
 const languageWords = {
   de: new Set(`
     der die das den dem des ein eine einen einem einer eines
@@ -47,9 +47,22 @@ const languageWords = {
 };
 
 const GERMAN_LETTERS = /[äöüß]/u;
+const GREEK_LETTERS = /\p{Script=Greek}/u;
 // Share of a transcript's words that must be known function words before a
 // language is claimed.
 const MIN_EVIDENCE_SHARE = 0.15;
+
+function languageEvidence(text) {
+  const words = text.toLocaleLowerCase().match(/[\p{L}']+/gu) ?? [];
+  const scores = { de: 0, en: 0, el: 0 };
+  for (const word of words) {
+    if (languageWords.de.has(word)) scores.de += 1;
+    if (languageWords.en.has(word)) scores.en += 1;
+    if (GERMAN_LETTERS.test(word)) scores.de += 1;
+    if (GREEK_LETTERS.test(word)) scores.el += 1;
+  }
+  return { words, scores };
+}
 
 function inferTranscriptLanguage(text) {
   const letters = text.match(/\p{L}/gu) ?? [];
@@ -58,20 +71,13 @@ function inferTranscriptLanguage(text) {
     return 'el';
   }
 
-  const words = text.toLocaleLowerCase().match(/[\p{L}']+/gu) ?? [];
-  const scores = { de: 0, en: 0 };
-  for (const word of words) {
-    if (languageWords.de.has(word)) scores.de += 1;
-    if (languageWords.en.has(word)) scores.en += 1;
-    if (GERMAN_LETTERS.test(word)) scores.de += 1;
-  }
+  const { words, scores } = languageEvidence(text);
 
   if (scores.de === scores.en) {
     return '';
   }
-  // One stray "no" in thirteen words is not English. When Parakeet mishears
-  // Greek as Spanish-looking text, a thin match would lock the cleanup
-  // prompt to the wrong language (G3 dictation #25); unknown is safe.
+  // One stray "no" in thirteen words is not English. A thin match would lock
+  // the cleanup prompt to the wrong language; unknown is safe.
   const winner = scores.de > scores.en ? 'de' : 'en';
   if (scores[winner] < Math.max(1, Math.ceil(words.length * MIN_EVIDENCE_SHARE))) {
     return '';
@@ -91,61 +97,124 @@ function int16ToFloat32(pcm) {
   return samples;
 }
 
-// Silero marks a segment from where it is already sure there is speech, so
-// soft onsets ("k" in "kannst", "h" in "hören") and trailing consonants sit
-// just outside its bounds. Cutting exactly there clipped the first word of
-// short dictations; the margin keeps them at ~0.6 s of extra audio, which
-// Parakeet ignores.
-const SPEECH_PAD_SECONDS = 0.3;
-// When the VAD finds nothing, a short capture is still decoded whole: a quiet
-// or gated microphone (Voicemod's noise gate) can hide a real phrase from the
-// VAD, and decoding a few seconds of near-silence costs ~100 ms and simply
-// returns empty text if there really was nothing.
-const UNDETECTED_FALLBACK_SECONDS = 8;
-// Beam width of the hotword recogniser; 4 costs ~40 ms on a 10 s clip.
-const BEAM_WIDTH = 4;
+// Loud speech peaks should reach about half of full scale. The 99.5th
+// percentile is used instead of the peak so one click does not decide the
+// volume, and the limit keeps an empty recording from becoming loud hiss.
+const TARGET_LEVEL = 0.5;
+const LEVEL_PERCENTILE = 0.995;
+const MAX_GAIN = 30;
 
-function trimSilence(vad, samples, windowSize = VAD_WINDOW_SIZE, {
-  padSamples = Math.round(SPEECH_PAD_SECONDS * SAMPLE_RATE),
-  fallbackSamples = UNDETECTED_FALLBACK_SECONDS * SAMPLE_RATE,
+function boostQuietSpeech(pcm) {
+  const samples = int16ToFloat32(pcm);
+  if (samples.length === 0) return samples;
+
+  const counts = new Uint32Array(32_769);
+  for (const value of pcm) counts[Math.abs(value)] += 1;
+  let remaining = Math.ceil(pcm.length * (1 - LEVEL_PERCENTILE));
+  let level = counts.length - 1;
+  while (level > 0 && remaining > counts[level]) {
+    remaining -= counts[level];
+    level -= 1;
+  }
+
+  const gain = Math.min(MAX_GAIN, TARGET_LEVEL / Math.max(level / 32_768, 1e-6));
+  if (gain <= 1) return samples;
+  return samples.map((value) => Math.max(-1, Math.min(1, value * gain)));
+}
+
+// The model takes about 35 s at a time. Longer audio is cut at the quietest
+// moment of the last stretch before the limit, which is a pause in practice.
+const MAX_CHUNK_SECONDS = 30;
+const SPLIT_SEARCH_SECONDS = 10;
+const SPLIT_FRAME_SECONDS = 0.1;
+
+function splitLongAudio(samples, {
+  maxSamples = MAX_CHUNK_SECONDS * SAMPLE_RATE,
+  searchSamples = SPLIT_SEARCH_SECONDS * SAMPLE_RATE,
+  frameSamples = Math.round(SPLIT_FRAME_SECONDS * SAMPLE_RATE),
 } = {}) {
-  vad.reset();
-  vad.clear();
-
-  for (let offset = 0; offset < samples.length; offset += windowSize) {
-    const remaining = samples.length - offset;
-    if (remaining >= windowSize) {
-      vad.acceptWaveform(samples.subarray(offset, offset + windowSize));
-    } else {
-      const finalWindow = new Float32Array(windowSize);
-      finalWindow.set(samples.subarray(offset));
-      vad.acceptWaveform(finalWindow);
+  const chunks = [];
+  let start = 0;
+  while (samples.length - start > maxSamples) {
+    const limit = start + maxSamples;
+    let quietest = Number.POSITIVE_INFINITY;
+    let cut = limit;
+    for (let frame = limit - searchSamples; frame + frameSamples <= limit; frame += frameSamples) {
+      let energy = 0;
+      for (let index = frame; index < frame + frameSamples; index += 1) {
+        energy += samples[index] * samples[index];
+      }
+      if (energy < quietest) {
+        quietest = energy;
+        cut = frame + Math.floor(frameSamples / 2);
+      }
     }
+    chunks.push(samples.subarray(start, cut));
+    start = cut;
   }
-  vad.flush();
+  chunks.push(samples.subarray(start));
+  return chunks;
+}
 
-  let speechStart = Number.POSITIVE_INFINITY;
-  let speechEnd = 0;
-  while (!vad.isEmpty()) {
-    const segment = vad.front(false);
-    speechStart = Math.min(speechStart, segment.start);
-    speechEnd = Math.max(speechEnd, segment.start + segment.samples.length);
-    vad.pop();
-  }
+// sherpa-onnx stops writing after 6 tokens per second of audio, which cuts the
+// last word off a short, fast sentence. Silence at the end raises that limit.
+const TAIL_SHARE = 0.5;
 
-  if (!Number.isFinite(speechStart)) {
-    return samples.length <= fallbackSamples
-      ? samples.slice()
-      : new Float32Array(0);
-  }
-
-  const start = Math.max(0, Math.min(samples.length, speechStart - padSamples));
-  const end = Math.max(start, Math.min(samples.length, speechEnd + padSamples));
-  return samples.slice(start, end);
+function addTail(samples, share = TAIL_SHARE) {
+  const padded = new Float32Array(samples.length + Math.round(samples.length * share));
+  padded.set(samples);
+  return padded;
 }
 
 function roundedMilliseconds(value) {
   return Math.round(value * 10) / 10;
+}
+
+// Words of another language are how a wrong choice shows: told German, the
+// model writes a whispered English sentence as "The problem ist, dass der
+// Server keeps restarting". Up to this share of the known words is a borrowed
+// word and not a reason to look further.
+const MAX_FOREIGN_SHARE = 0.15;
+
+// How well a transcript fits the language the model was told.
+function languageFit(text, language) {
+  const { words, scores } = languageEvidence(text);
+  const known = Object.values(scores).reduce((sum, score) => sum + score, 0);
+  const foreign = known - scores[language];
+  return {
+    fit: (scores[language] - foreign) / Math.max(1, words.length),
+    foreignShare: foreign / Math.max(1, known),
+  };
+}
+
+/*
+ * Decodes in the first language. When the words that come back are not clearly
+ * of that language, the other enabled ones are tried too, starting with the one
+ * it sounded like, and the transcript that fits its own language best wins.
+ */
+async function decodeInBestLanguage(decode, languages) {
+  let best;
+  const remaining = [...languages];
+  while (remaining.length > 0) {
+    const language = remaining.shift();
+    const text = await decode(language);
+    if (text === '') return best ?? { text, lang: '' };
+
+    const lang = inferTranscriptLanguage(text);
+    const { fit, foreignShare } = languageFit(text, language);
+    if (lang === language && foreignShare <= MAX_FOREIGN_SHARE) return { text, lang };
+    if (!best) remaining.sort((left, right) => Number(right === lang) - Number(left === lang));
+    if (!best || fit > best.fit) best = { text, lang, fit };
+  }
+  return best;
+}
+
+// English goes first when it is on. Told English, the model still writes clear
+// German as German, which is noticed and redone. Told German, it turns
+// whispered English into German-sounding words that nothing here can notice.
+function decodingOrder(languages) {
+  const enabled = languages.length > 0 ? languages : DEFAULT_LANGUAGES;
+  return [...enabled].sort((left, right) => Number(right === 'en') - Number(left === 'en'));
 }
 
 async function createAsrEngine({
@@ -153,120 +222,55 @@ async function createAsrEngine({
   numThreads = Math.min(4, availableParallelism()),
   now = () => performance.now(),
   sherpaOnnx = require('sherpa-onnx-node'),
-  hotwords = true,
-  hotwordsScore = DEFAULT_HOTWORDS_SCORE,
-  onWarning = () => {},
 } = {}) {
   const modelDirectory = path.join(modelsDirectory, MODEL_NAME);
-  const recognizerConfig = {
-    featConfig: {
-      sampleRate: SAMPLE_RATE,
-      featureDim: 80,
-    },
+  const recognizer = await sherpaOnnx.OfflineRecognizer.createAsync({
+    featConfig: { sampleRate: SAMPLE_RATE, featureDim: 128 },
     modelConfig: {
-      transducer: {
-        encoder: path.join(modelDirectory, 'encoder.int8.onnx'),
-        decoder: path.join(modelDirectory, 'decoder.int8.onnx'),
-        joiner: path.join(modelDirectory, 'joiner.int8.onnx'),
+      cohereTranscribe: {
+        encoder: path.join(modelDirectory, 'encoder.onnx'),
+        decoder: path.join(modelDirectory, 'decoder.onnx'),
+        language: DEFAULT_LANGUAGES[0],
+        usePunct: 1,
+        useItn: 0,
       },
       tokens: path.join(modelDirectory, 'tokens.txt'),
       numThreads,
       provider: 'cpu',
       debug: 0,
-      modelType: 'nemo_transducer',
     },
-  };
-  const vadConfig = {
-    sileroVad: {
-      model: path.join(modelsDirectory, 'silero_vad.onnx'),
-      threshold: 0.5,
-      minSpeechDuration: 0.25,
-      minSilenceDuration: 0.5,
-      maxSpeechDuration: 120,
-      windowSize: VAD_WINDOW_SIZE,
-    },
-    sampleRate: SAMPLE_RATE,
-    numThreads: 1,
-    provider: 'cpu',
-    debug: false,
-  };
-
-  async function createRecognizer(config) {
-    return typeof sherpaOnnx.OfflineRecognizer.createAsync === 'function'
-      ? sherpaOnnx.OfflineRecognizer.createAsync(config)
-      : new sherpaOnnx.OfflineRecognizer(config);
-  }
-
-  // Hotwords need beam search plus sherpa's bpe mode (see hotwords.js). If
-  // that recogniser cannot be built, dictation falls back to the plain greedy
-  // one: a missing boost is harmless, a dead worker is not.
-  let recognizer;
-  let hotwordsActive = false;
-  if (hotwords) {
-    try {
-      const bpeVocab = await ensureBpeVocab({
-        modelDirectory,
-        filePath: path.join(modelsDirectory, 'hotwords', 'bpe.vocab'),
-      });
-      recognizer = await createRecognizer({
-        ...recognizerConfig,
-        modelConfig: { ...recognizerConfig.modelConfig, modelingUnit: 'bpe', bpeVocab },
-        decodingMethod: 'modified_beam_search',
-        maxActivePaths: BEAM_WIDTH,
-        hotwordsScore,
-      });
-      hotwordsActive = true;
-    } catch (error) {
-      onWarning(`Hotwords unavailable, using greedy decoding: ${error instanceof Error ? error.message : error}`);
-    }
-  }
-  recognizer ??= await createRecognizer(recognizerConfig);
-  const vad = new sherpaOnnx.Vad(vadConfig, 120);
+    decodingMethod: 'greedy_search',
+  });
 
   return {
-    async transcribe({ pcm, hotwords: streamHotwords = '' }) {
-      const totalStartedAt = now();
-      const samples = int16ToFloat32(pcm);
+    async transcribe({ pcm, languages = DEFAULT_LANGUAGES }) {
+      const startedAt = now();
+      const audio = boostQuietSpeech(pcm);
+      const preparedAt = now();
 
-      const vadStartedAt = now();
-      const speech = trimSilence(vad, samples);
-      const vadMs = now() - vadStartedAt;
-
-      let result = { text: '', lang: '' };
-      let inferMs = 0;
-      if (speech.length > 0) {
-        let stream;
-        if (hotwordsActive && typeof streamHotwords === 'string' && streamHotwords.length > 0) {
-          try {
-            stream = recognizer.createStream(streamHotwords);
-          } catch (error) {
-            onWarning(`Hotwords rejected for one decode: ${error instanceof Error ? error.message : error}`);
-          }
-        }
-        stream ??= recognizer.createStream();
-        stream.acceptWaveform({
-          sampleRate: SAMPLE_RATE,
-          samples: speech,
-        });
-
-        const inferStartedAt = now();
-        if (typeof recognizer.decodeAsync === 'function') {
-          result = await recognizer.decodeAsync(stream);
-        } else {
-          recognizer.decode(stream);
-          result = recognizer.getResult(stream);
-        }
-        inferMs = now() - inferStartedAt;
+      const ordered = decodingOrder(languages);
+      const parts = [];
+      for (const chunk of audio.length > 0 ? splitLongAudio(audio) : []) {
+        const samples = addTail(chunk);
+        const part = await decodeInBestLanguage(async (language) => {
+          const stream = recognizer.createStream();
+          stream.setOption('language', language);
+          stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples });
+          const result = await recognizer.decodeAsync(stream);
+          return String(result.text ?? '').trim();
+        }, ordered);
+        if (part.text) parts.push(part);
       }
 
-      const text = String(result.text ?? '').trim();
-      const nativeLanguage = String(result.lang ?? '').trim().toLowerCase();
+      const text = parts.map((part) => part.text).join(' ');
+      const lang = parts.length === 1 ? parts[0].lang : inferTranscriptLanguage(text);
+      const finishedAt = now();
       return {
         text,
-        lang: nativeLanguage || inferTranscriptLanguage(text),
-        vadMs: roundedMilliseconds(vadMs),
-        inferMs: roundedMilliseconds(inferMs),
-        totalMs: roundedMilliseconds(now() - totalStartedAt),
+        lang,
+        vadMs: roundedMilliseconds(preparedAt - startedAt),
+        inferMs: roundedMilliseconds(finishedAt - preparedAt),
+        totalMs: roundedMilliseconds(finishedAt - startedAt),
       };
     },
   };
@@ -276,9 +280,11 @@ module.exports = {
   DEFAULT_MODELS_DIRECTORY,
   MODEL_NAME,
   SAMPLE_RATE,
-  VAD_WINDOW_SIZE,
+  addTail,
+  boostQuietSpeech,
   createAsrEngine,
+  decodeInBestLanguage,
   inferTranscriptLanguage,
   int16ToFloat32,
-  trimSilence,
+  splitLongAudio,
 };

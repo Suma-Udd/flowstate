@@ -4,14 +4,11 @@ Flowstate is MIT licensed (see [LICENSE](LICENSE)). It is built on the software 
 
 ## Speech model, downloaded on first run
 
-**NVIDIA Parakeet TDT 0.6B v3**, converted to ONNX (int8) by the sherpa-onnx project.
-Copyright NVIDIA Corporation. Licensed under the Creative Commons Attribution 4.0 International license (CC-BY-4.0): https://creativecommons.org/licenses/by/4.0/
-Original model: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
-The model is not part of this repository and is not bundled in the installer. Flowstate downloads it once, from the sherpa-onnx release assets, after checking its SHA-256. It has been converted to ONNX and quantised to int8; no other change was made by Flowstate.
-
-**Silero VAD**, voice activity detection.
-Copyright Silero Team. MIT License. https://github.com/snakers4/silero-vad
-Downloaded on first run together with the speech model.
+**Cohere Transcribe 2.0 Nano**, converted to ONNX (int8) for sherpa-onnx.
+Copyright Cohere. Licensed under the Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Original model: https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
+Converted files: https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int8
+The model is not part of this repository and is not bundled in the installer. Flowstate downloads one fixed revision of the converted files once, after checking the SHA-256 of each file, and changes nothing in them. Flowstate is not affiliated with or endorsed by Cohere.
 
 ## Runtime libraries
 

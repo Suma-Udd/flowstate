@@ -1,6 +1,7 @@
 'use strict';
 
 const { normaliseExecutable } = require('../shared/app-quirks');
+const { CODING_WORDS, EDITORS, TERMINALS } = require('../shared/coding-words');
 
 const WORD_PATTERN = /[\p{L}\p{N}]+/gu;
 const WORD_BOUNDARY_CLASS = '\\p{L}\\p{N}';
@@ -172,6 +173,46 @@ function wordSpans(text) {
   }));
 }
 
+// Only a run of plain words separated by spaces or hyphens can be one name that
+// was heard in pieces; a comma or a full stop between them means it is not.
+const SPLIT_TERM_GAP = /^[\s\u2010-\u2015-]+$/u;
+const MIN_SPLIT_TERM_LENGTH = 5;
+const MAX_SPLIT_TERM_WORDS = 4;
+
+/*
+ * The recogniser does not know the dictionary, so it often writes a name as
+ * the ordinary words it sounds like: "flow state" for "Flowstate". The letters
+ * are all there, so putting them back together needs no guessing.
+ */
+function joinSplitTerm(text, { id, term }) {
+  const canonical = term.trim();
+  const wanted = comparable(canonical);
+  if (wanted.length < MIN_SPLIT_TERM_LENGTH || phraseTokens(canonical).length > 1) {
+    return { text, corrections: [] };
+  }
+
+  const spans = wordSpans(text);
+  const corrections = [];
+  let joined = '';
+  let cursor = 0;
+  for (let first = 0; first < spans.length; first += 1) {
+    const longest = Math.min(spans.length, first + MAX_SPLIT_TERM_WORDS);
+    for (let last = first + 1; last < longest; last += 1) {
+      if (!SPLIT_TERM_GAP.test(text.slice(spans[last - 1].end, spans[last].start))) break;
+      const source = text.slice(spans[first].start, spans[last].end);
+      if (comparable(source) !== wanted) continue;
+      joined += text.slice(cursor, spans[first].start) + canonical;
+      cursor = spans[last].end;
+      corrections.push(Object.freeze({
+        id: id ?? null, term: canonical, from: source, to: canonical,
+      }));
+      first = last;
+      break;
+    }
+  }
+  return { text: joined + text.slice(cursor), corrections };
+}
+
 function activeDictionaryTerms(dictionaryTerms, language) {
   if (!Array.isArray(dictionaryTerms)) return [];
   return dictionaryTerms.filter((entry) => {
@@ -315,7 +356,9 @@ function repairDictionary(
   let repaired = text;
   const corrections = [];
   for (const entry of activeDictionaryTerms(dictionaryTerms, language)) {
-    const result = repairOneTerm(repaired, {
+    const joined = joinSplitTerm(repaired, entry);
+    corrections.push(...joined.corrections);
+    const result = repairOneTerm(joined.text, {
       id: entry.id,
       term: entry.term,
       soundsLike: entry.soundsLike,
@@ -330,6 +373,45 @@ function repairDictionary(
     text: repaired,
     corrections: Object.freeze(corrections),
   });
+}
+
+// A web address, path or name such as github.com, @types/node or my_sql is
+// already exact, so only words that stand on their own are touched.
+const BEFORE_CODING_WORD = '(?<![\\p{L}\\p{N}_./\\\\@:#-])';
+const AFTER_CODING_WORD = '(?![\\p{L}\\p{N}_/\\\\@:+#-]|\\.[\\p{L}\\p{N}])';
+
+// Longer phrases first, so "postgres q l" is not taken for "Postgres".
+const CODING_PATTERNS = CODING_WORDS
+  .flatMap(({ term, heard, heardInCode }) => [
+    ...[term, ...heard].map((phrase) => ({ term, phrase, onlyInCode: false })),
+    ...heardInCode.map((phrase) => ({ term, phrase, onlyInCode: true })),
+  ])
+  .sort((left, right) => right.phrase.length - left.phrase.length)
+  .map(({ term, phrase, onlyInCode }) => ({
+    term,
+    onlyInCode,
+    pattern: new RegExp(
+      BEFORE_CODING_WORD
+        + phrase.split(' ').map(escapeRegExp).join('[\\s-]+')
+        + AFTER_CODING_WORD,
+      'giu'
+    ),
+  }));
+
+/*
+ * Writes programming words the way they are spelled. In a terminal a command
+ * is case-sensitive ("npm install typescript"), so only terms that are
+ * lower case anyway are used there.
+ */
+function fixCodingWords(text, { executable } = {}) {
+  const app = normaliseExecutable(executable);
+  const inTerminal = TERMINALS.has(app);
+  const inCode = inTerminal || EDITORS.has(app);
+  return CODING_PATTERNS
+    .filter(({ term, onlyInCode }) => (
+      (inCode || !onlyInCode) && (!inTerminal || term === term.toLowerCase())
+    ))
+    .reduce((current, { term, pattern }) => current.replace(pattern, () => term), text);
 }
 
 async function runPipeline({
@@ -347,9 +429,18 @@ async function runPipeline({
     throw new TypeError('Pipeline cleanup must be a function.');
   }
 
-  const snippetResult = expandSnippets(rawText, snippets, {
-    executable: target?.exe ?? target?.imagePath,
-  });
+  const executable = target?.exe ?? target?.imagePath;
+  const heardSnippets = expandSnippets(rawText, snippets, { executable });
+  const fixedSnippets = expandSnippets(
+    fixCodingWords(rawText, { executable }),
+    snippets,
+    { executable }
+  );
+  // A trigger the user saved the way it is heard ("git hub link") must keep
+  // working, so the corrected text is used only when it loses no snippet.
+  const snippetResult = fixedSnippets.matches.length >= heardSnippets.matches.length
+    ? fixedSnippets
+    : heardSnippets;
   const cleanupResult = await cleanup(snippetResult.text, {
     dictionaryTerms,
     language,
@@ -387,6 +478,7 @@ async function runPipeline({
 
 module.exports = {
   expandSnippets,
+  fixCodingWords,
   levenshtein,
   repairDictionary,
   runPipeline,

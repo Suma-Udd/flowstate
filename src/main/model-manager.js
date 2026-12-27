@@ -4,13 +4,11 @@ const { createHash, randomUUID } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const {
-  MODEL_ARCHIVE,
+  MODEL_FILES,
   MODEL_NAME,
-  REQUIRED_MODEL_FILES,
-  SILERO_VAD,
+  OLD_MODEL_ENTRIES,
 } = require('../shared/model-manifest');
 
 const MANIFEST_FILENAME = '.flowstate-model.json';
@@ -21,16 +19,6 @@ function messageFrom(error) {
 
 function isAbortError(error) {
   return error?.name === 'AbortError' || error?.code === 'ABORT_ERR';
-}
-
-async function pathExists(filePath, fileSystem = fs) {
-  try {
-    await fileSystem.access(filePath);
-    return true;
-  } catch (error) {
-    if (error?.code === 'ENOENT') return false;
-    throw error;
-  }
 }
 
 function hashFile(filePath, {
@@ -46,34 +34,14 @@ function hashFile(filePath, {
   });
 }
 
-function runTar(archivePath, destination, spawnProcess = spawn) {
-  return new Promise((resolve, reject) => {
-    const child = spawnProcess(
-      'tar',
-      ['-xf', archivePath, '-C', destination],
-      { windowsHide: true, stdio: 'ignore' }
-    );
-    child.once('error', reject);
-    child.once('exit', (code) => {
-      if (code === 0) {
-        resolve();
-      } else {
-        reject(new Error(`Model extraction failed: tar exited with code ${code}.`));
-      }
-    });
-  });
-}
-
 function createModelManager({
   modelsDirectory,
   fetchImpl = globalThis.fetch,
   fileSystem = fs,
   createReadStreamImpl = createReadStream,
-  spawnProcess = spawn,
-  modelArchive = MODEL_ARCHIVE,
-  vadAsset = SILERO_VAD,
-  requiredModelFiles = REQUIRED_MODEL_FILES,
+  modelFiles = MODEL_FILES,
   modelName = MODEL_NAME,
+  oldModelEntries = OLD_MODEL_ENTRIES,
   logger = console,
   createId = randomUUID,
   now = Date.now,
@@ -88,11 +56,7 @@ function createModelManager({
   const events = new EventEmitter();
   const modelDirectory = path.join(modelsDirectory, modelName);
   const manifestPath = path.join(modelsDirectory, MANIFEST_FILENAME);
-  const archivePath = path.join(modelsDirectory, modelArchive.filename);
-  const archivePartialPath = `${archivePath}.partial`;
-  const vadPath = path.join(modelsDirectory, vadAsset.filename);
-  const vadPartialPath = `${vadPath}.partial`;
-  const totalDownloadBytes = modelArchive.bytes + vadAsset.bytes;
+  const totalDownloadBytes = modelFiles.reduce((sum, file) => sum + file.bytes, 0);
 
   let abortController;
   let activeDownload;
@@ -138,72 +102,57 @@ function createModelManager({
     }
   }
 
-  async function validateModelDirectory(directory = modelDirectory) {
-    const problems = [];
-    for (const requirement of requiredModelFiles) {
-      const details = await statOrNull(path.join(directory, requirement.filename));
-      if (!details?.isFile()) {
-        problems.push(`${requirement.filename} is missing`);
-      } else if (details.size < requirement.minimumBytes) {
-        problems.push(
-          `${requirement.filename} is ${details.size} bytes; expected at least ` +
-          `${requirement.minimumBytes}`
-        );
-      }
-    }
-    return problems;
+  // Sizes only: every file passed its SHA-256 before it got its final name, and
+  // hashing the whole model on every start would cost seconds.
+  async function filesComplete() {
+    const details = await Promise.all(modelFiles.map(
+      (file) => statOrNull(path.join(modelDirectory, file.filename))
+    ));
+    return details.every(
+      (entry, index) => entry?.isFile() && entry.size === modelFiles[index].bytes
+    );
   }
 
-  async function validateVad() {
-    const details = await statOrNull(vadPath);
-    if (!details?.isFile() || details.size !== vadAsset.bytes) {
-      return false;
-    }
-    return (
-      await hashFile(vadPath, { createReadStreamImpl })
-    ).toLowerCase() === vadAsset.sha256.toLowerCase();
-  }
-
-  async function hasInstallManifest() {
+  async function readInstallManifest() {
     try {
-      const parsed = JSON.parse(await fileSystem.readFile(manifestPath, 'utf8'));
-      return (
-        parsed.version === 1
-        && parsed.modelName === modelName
-        && parsed.modelArchiveSha256 === modelArchive.sha256
-        && parsed.vadSha256 === vadAsset.sha256
-      );
+      return JSON.parse(await fileSystem.readFile(manifestPath, 'utf8'));
     } catch (error) {
-      if (error?.code === 'ENOENT' || error instanceof SyntaxError) return false;
+      if (error?.code === 'ENOENT' || error instanceof SyntaxError) return null;
       throw error;
     }
   }
 
   async function isInstalled() {
-    const [problems, validVad, validManifest] = await Promise.all([
-      validateModelDirectory(),
-      validateVad(),
-      hasInstallManifest(),
-    ]);
-    return problems.length === 0 && validVad && validManifest;
+    const manifest = await readInstallManifest();
+    return (
+      manifest?.version === 2
+      && manifest.modelName === modelName
+      && modelFiles.every((file) => manifest.files?.[file.filename] === file.sha256)
+      && await filesComplete()
+    );
   }
 
   async function cleanupOrphans() {
     const entries = await fileSystem.readdir(modelsDirectory, {
       withFileTypes: true,
     });
-    await Promise.all(entries.map(async (entry) => {
-      const isStagingDirectory =
-        entry.isDirectory() && entry.name.startsWith('.install-');
-      const isTemporaryManifest =
+    await Promise.all(entries
+      .filter((entry) => (
         entry.isFile()
         && entry.name.startsWith(`${MANIFEST_FILENAME}.`)
-        && entry.name.endsWith('.tmp');
-      if (isStagingDirectory || isTemporaryManifest) {
-        await fileSystem.rm(path.join(modelsDirectory, entry.name), {
-          recursive: isStagingDirectory,
-          force: true,
-        });
+        && entry.name.endsWith('.tmp')
+      ))
+      .map((entry) => fileSystem.rm(path.join(modelsDirectory, entry.name), { force: true })));
+  }
+
+  // Frees the space of the model an earlier version used. A file that cannot
+  // be removed only wastes disk space, so it never stops dictation.
+  async function removeOldModels() {
+    await Promise.all(oldModelEntries.map(async (name) => {
+      try {
+        await fileSystem.rm(path.join(modelsDirectory, name), { recursive: true, force: true });
+      } catch (error) {
+        logger.error(`Flowstate could not remove an old speech model: ${messageFrom(error)}`);
       }
     }));
   }
@@ -219,12 +168,13 @@ function createModelManager({
       }, true);
     }
 
-    const existing = await Promise.all([
+    const [manifest, directory] = await Promise.all([
+      readInstallManifest(),
       statOrNull(modelDirectory),
-      statOrNull(vadPath),
-      statOrNull(manifestPath),
     ]);
-    const phase = existing.some(Boolean) ? 'corrupt' : 'missing';
+    // Only a finished install can be corrupt. A paused download, or the model
+    // of an earlier version, just means this one still has to be downloaded.
+    const phase = directory && manifest?.modelName === modelName ? 'corrupt' : 'missing';
     return publish({
       phase,
       receivedBytes: 0,
@@ -341,10 +291,9 @@ function createModelManager({
   async function writeInstallManifest() {
     const temporary = `${manifestPath}.${createId()}.tmp`;
     const contents = JSON.stringify({
-      version: 1,
+      version: 2,
       modelName,
-      modelArchiveSha256: modelArchive.sha256,
-      vadSha256: vadAsset.sha256,
+      files: Object.fromEntries(modelFiles.map((file) => [file.filename, file.sha256])),
       installedAt: new Date(now()).toISOString(),
     }, null, 2);
     await fileSystem.writeFile(temporary, `${contents}\n`, 'utf8');
@@ -352,73 +301,33 @@ function createModelManager({
     await fileSystem.rename(temporary, manifestPath);
   }
 
-  async function installModel() {
-    const stagingDirectory = path.join(
-      modelsDirectory,
-      `.install-${createId()}`
-    );
-    await fileSystem.mkdir(stagingDirectory, { recursive: true });
-    try {
-      await runTar(archivePath, stagingDirectory, spawnProcess);
-      const stagedModel = path.join(stagingDirectory, modelName);
-      const problems = await validateModelDirectory(stagedModel);
-      if (problems.length > 0) {
-        throw new Error(`Extracted speech model is incomplete: ${problems.join('; ')}.`);
-      }
-
-      await fileSystem.rm(modelDirectory, { recursive: true, force: true });
-      await fileSystem.rename(stagedModel, modelDirectory);
-      await writeInstallManifest();
-      await fileSystem.rm(archivePath, { force: true });
-    } finally {
-      await fileSystem.rm(stagingDirectory, { recursive: true, force: true });
-    }
-  }
-
   async function performDownload() {
-    await fileSystem.mkdir(modelsDirectory, { recursive: true });
+    await fileSystem.mkdir(modelDirectory, { recursive: true });
     abortController = new AbortController();
 
     try {
       publish({ phase: 'downloading', error: null, receivedBytes: 0 }, true);
-      const modelReady =
-        (await validateModelDirectory()).length === 0
-        && await hasInstallManifest();
-      if (!modelReady) {
+      let completedBefore = 0;
+      for (const file of modelFiles) {
+        const destination = path.join(modelDirectory, file.filename);
         await downloadAsset({
-          asset: modelArchive,
-          destination: archivePath,
-          partial: archivePartialPath,
-          completedBefore: 0,
+          asset: file,
+          destination,
+          partial: `${destination}.partial`,
+          completedBefore,
           label: 'Speech model',
         });
-      } else {
-        publish({ receivedBytes: modelArchive.bytes }, true);
+        completedBefore += file.bytes;
       }
 
-      await downloadAsset({
-        asset: vadAsset,
-        destination: vadPath,
-        partial: vadPartialPath,
-        completedBefore: modelArchive.bytes,
-        label: 'Voice activity model',
-      });
-
-      if (!modelReady) {
-        publish({
-          phase: 'installing',
-          receivedBytes: totalDownloadBytes,
-        }, true);
-        await installModel();
-      } else {
-        await writeInstallManifest();
-      }
-
+      publish({ phase: 'installing', receivedBytes: totalDownloadBytes }, true);
+      await writeInstallManifest();
       if (!(await isInstalled())) {
         throw new Error(
           'The downloaded speech model did not pass its final integrity check.'
         );
       }
+      await removeOldModels();
       logger.log(`Flowstate speech model ready in ${modelsDirectory}.`);
       return publish({
         phase: 'ready',
@@ -474,6 +383,4 @@ module.exports = {
   MANIFEST_FILENAME,
   createModelManager,
   hashFile,
-  pathExists,
-  runTar,
 };

@@ -2,7 +2,11 @@
 
 All notable changes to Flowstate. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0]
+
+### Added
+- Flowstate knows common programming words. "pie torch", "type script" and "git hub" come out as PyTorch, TypeScript and GitHub, with no key and no download. In a terminal, commands keep their lower case.
+- With a cleanup key, cleanup may also repair a misheard technical term when it sounds like what was said.
 
 ### Changed
 - A new look for every screen, the recording pill, the setup and the update card: black, white and grey with one red dot, larger type, and motion between screens. It follows the reduced motion setting in Windows.
@@ -11,6 +15,10 @@ All notable changes to Flowstate. The format follows [Keep a Changelog](https://
 - Settings has four tabs: General, Cleanup, App and More.
 - Deleting a dictation can be undone.
 - Nothing opens the microphone just because a screen is open. The level meter now runs only when you press Test in Settings, General, and stops after 15 seconds, when you leave the screen or when the window is minimised. Bluetooth headsets keep their normal sound quality while the screen is open.
+- New speech model: Cohere Transcribe 2 Nano replaces NVIDIA Parakeet. It makes fewer mistakes and understands whispering far better. It still runs on your PC and your audio still never leaves it. After the update Flowstate downloads the new model once, about 520 MB, and then removes the old one.
+- Quiet speech is made louder before it is recognised, and nothing is cut out as silence any more.
+- Flowstate now recognises only the languages it lists in Settings: English, German and Greek. The old model also wrote down other languages, without cleanup.
+- Dictionary terms no longer steer the speech model, because the new one cannot take them. A name heard as separate words ("flow state") is now joined to your spelling, and "sounds like" hints work as before.
 
 ### Fixed
 - When Windows refuses the microphone, Flowstate tries again with a freshly opened one while the keys are held, instead of losing the dictation at the first refusal.

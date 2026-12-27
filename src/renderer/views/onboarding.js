@@ -80,7 +80,7 @@
         var pause = root.querySelector('[data-action="model-pause"]');
         var dots = root.querySelectorAll('[data-dots] i');
 
-        var KEEP_GOING = 'One download, about 490 MB. You can keep going while it runs.';
+        var KEEP_GOING = 'One download, about 520 MB. You can keep going while it runs.';
         var COPY = {
           checking: 'Checking this PC.',
           missing: KEEP_GOING,
