@@ -43,11 +43,17 @@ function Stop-Flowstate {
   Get-Process Flowstate -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" } | Stop-Process -Force
   Start-Sleep 2
 }
+function Show-Browser {
+  Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe' OR Name = 'Flowstate.exe'" |
+    Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { Write-Host "$($_.ProcessId) $($_.CommandLine)" }
+  Get-NetTCPConnection -LocalPort 9222 -ErrorAction SilentlyContinue | Format-Table | Out-String | Write-Host
+  try { (Invoke-WebRequest http://127.0.0.1:9222/json -UseBasicParsing).Content | Write-Host } catch { Write-Host $_ }
+}
 function Press-Update($version, [switch]$Seed) {
   $options = @('scripts/press-update.mjs', '--dir', $dir, '--installer', $Installer, '--version', $version, '--pfx', "$Work\test.pfx")
   if ($Seed) { $options += '--seed' }
   & node @options
-  if ($LASTEXITCODE -ne 0) { Save-Screen 'update-failed'; throw "The update to $version did not work." }
+  if ($LASTEXITCODE -ne 0) { Show-Browser; Save-Screen 'update-failed'; throw "The update to $version did not work." }
 }
 
 New-Item -ItemType Directory -Force $Work | Out-Null
@@ -76,7 +82,15 @@ $seeding = Start-Process "$dir\Flowstate.exe" -ArgumentList "`"$Work\seed.cjs`""
 Get-Content "$Work\seed.log"
 if ($seeding.ExitCode -ne 0) { throw 'The old history could not be filled.' }
 Remove-Item Env:\ELECTRON_RUN_AS_NODE
-Press-Update '9.0.0' -Seed
+try { Press-Update '9.0.0' -Seed } catch {
+  Write-Host "TEMP $_"
+  Stop-Flowstate
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+  Start-Process "$dir\Flowstate.exe"
+  Start-Sleep 15
+  Show-Browser
+  throw
+}
 Save-Screen 'updated'
 Stop-Flowstate
 

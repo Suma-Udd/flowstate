@@ -92,38 +92,6 @@ jobs:
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/windows-smoke.ps1 -Installer release/Flowstate-Setup.exe -Work "$env:RUNNER_TEMP\smoke"
 
-      # Not for a release: the pull request already went through it, and it
-      # downloads the speech model.
-      - name: Update from the last Electron version, then dictate
-        if: ${{ github.event_name == 'pull_request' }}
-        shell: pwsh
-        run: |
-          gh release download v0.2.0 -p Flowstate-Setup.exe -D "$env:RUNNER_TEMP\old"
-          powershell -ExecutionPolicy Bypass -File scripts/windows-e2e.ps1 -Old "$env:RUNNER_TEMP\old\Flowstate-Setup.exe" -Installer release/Flowstate-Setup.exe -Work "$env:RUNNER_TEMP\e2e"
-          if ($LASTEXITCODE -ne 0) { throw 'The real-use test failed.' }
-
-      - name: Print small pictures
-        if: ${{ always() && github.event_name == 'pull_request' }}
-        shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          Get-ChildItem "$env:RUNNER_TEMP\e2e\*.png" | ForEach-Object {
-            $image = [Drawing.Image]::FromFile($_.FullName)
-            $small = New-Object Drawing.Bitmap $image, ([int]($image.Width * .7)), ([int]($image.Height * .7))
-            $stream = New-Object IO.MemoryStream
-            $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
-            Write-Host "PICTURE $($_.BaseName) $([Convert]::ToBase64String($stream.ToArray()))"
-          }
-
-      - name: Keep the pictures of the real-use test
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: real-use-pictures
-          path: ${{ runner.temp }}\e2e\*.png
-          if-no-files-found: ignore
-          retention-days: 14
-
       - name: Capture UI screenshots
         continue-on-error: true
         run: npm run screenshots -- --out "$env:RUNNER_TEMP\shots"
@@ -178,3 +146,51 @@ jobs:
           "@
           $body | Set-Content release/notes.md -Encoding utf8
           gh release create "v$env:VERSION" release/Flowstate-Setup.exe release/latest.json --title "Flowstate $env:VERSION" --notes-file release/notes.md --target $sha --latest
+
+  # Not for a release: the pull request already went through it, and it
+  # downloads the speech model.
+  real-use:
+    if: ${{ github.event_name == 'pull_request' }}
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: flowstate-windows-installer
+          path: release
+
+      - name: Update from the last Electron version, then dictate
+        shell: pwsh
+        run: |
+          gh release download v0.2.0 -p Flowstate-Setup.exe -D "$env:RUNNER_TEMP\old"
+          powershell -ExecutionPolicy Bypass -File scripts/windows-e2e.ps1 -Old "$env:RUNNER_TEMP\old\Flowstate-Setup.exe" -Installer release/Flowstate-Setup.exe -Work "$env:RUNNER_TEMP\e2e"
+          if ($LASTEXITCODE -ne 0) { throw 'The real-use test failed.' }
+
+      - name: Print small pictures
+        if: always()
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem "$env:RUNNER_TEMP\e2e\*.png" | ForEach-Object {
+            $image = [Drawing.Image]::FromFile($_.FullName)
+            $small = New-Object Drawing.Bitmap $image, ([int]($image.Width * .7)), ([int]($image.Height * .7))
+            $stream = New-Object IO.MemoryStream
+            $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
+            Write-Host "PICTURE $($_.BaseName) $([Convert]::ToBase64String($stream.ToArray()))"
+          }
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-use-pictures
+          path: ${{ runner.temp }}\e2e\*.png
+          if-no-files-found: ignore
+          retention-days: 14
