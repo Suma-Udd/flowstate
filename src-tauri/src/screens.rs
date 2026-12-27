@@ -32,6 +32,13 @@ const BROWSER_ARGUMENTS: &str =
 
 const WEBVIEW_DOWNLOAD: &str = "https://developer.microsoft.com/microsoft-edge/webview2/consumer/";
 
+/// WebView2 ignores its own variable as soon as a program has arguments of its
+/// own. The tests need it to look into the window.
+fn browser_arguments() -> String {
+    let more = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+    format!("{BROWSER_ARGUMENTS} {more}").trim_end().into()
+}
+
 /// Where the window was while it was not maximised.
 #[derive(Default)]
 pub struct Remembered(Mutex<Option<(Area, bool)>>);
@@ -105,7 +112,7 @@ fn builder<'a>(flow: &'a Flow, label: &str, page: String) -> WebviewWindowBuilde
         .theme(forced(&theme_mode(flow)))
         .background_color(background)
         .data_directory(local_directory().join("webview"))
-        .additional_browser_args(BROWSER_ARGUMENTS)
+        .additional_browser_args(&browser_arguments())
         .visible(false)
 }
 

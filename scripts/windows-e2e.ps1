@@ -67,12 +67,14 @@ const file = require('node:path').join(process.env.APPDATA, 'flowstate', 'flowst
 require('node:fs').mkdirSync(require('node:path').dirname(file), { recursive: true });
 const db = createHistoryDatabase({ filePath: file, getRetentionDays: () => 0 });
 const text = 'A sentence carried over from before.';
-db.append({ id: 'old-1', createdAt: new Date().toISOString(), language: 'en', rawText: text, finalText: text,
+db.append({ id: 'old-1', createdAt: new Date().toISOString(), language: 'en', text, rawText: text, finalText: text,
   cleanedText: text, snippetText: text, llmText: text, dictionaryText: text, cleanupApplied: false, durationMs: 2000 });
 db.close();
 "@
 $seed | Set-Content "$Work\seed.cjs" -Encoding ascii
-Start-Process "$dir\Flowstate.exe" -ArgumentList "`"$Work\seed.cjs`"" -Wait
+$seeding = Start-Process "$dir\Flowstate.exe" -ArgumentList "`"$Work\seed.cjs`"" -Wait -PassThru -RedirectStandardError "$Work\seed.log"
+Get-Content "$Work\seed.log"
+if ($seeding.ExitCode -ne 0) { throw 'The old history could not be filled.' }
 Remove-Item Env:\ELECTRON_RUN_AS_NODE
 Press-Update '9.0.0' -Seed
 Save-Screen 'updated'
@@ -129,8 +131,15 @@ Switch-Keys 0; Wait-Ui 100; Switch-Keys $up; Wait-Ui 2500
 $tapped = $box.Text
 $form.Close()
 Get-Content "$env:APPDATA\flowstate\logs\flowstate.log" -Tail 12
-$app.Refresh()
-Write-Host ('Memory of the app itself: {0:N1} MB' -f ($app.PrivateMemorySize64 / 1MB))
+Stop-Flowstate
+
+Step 'Memory with the window closed'
+$app = Start-Process "$dir\Flowstate.exe" -ArgumentList '--autostart' -PassThru
+Start-Sleep 25
+$counters = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "Name LIKE 'Flowstate%'"
+$counters | ForEach-Object { Write-Host ('{0} {1}: {2:N1} MB' -f $_.Name, $_.IDProcess, ($_.WorkingSetPrivate / 1MB)) }
+$browsers = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count
+Write-Host "Browser processes: $browsers"
 Stop-Flowstate
 
 if ($pasted -notmatch 'report.*meeting') { throw 'The words did not arrive in the text box.' }

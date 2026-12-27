@@ -10,32 +10,31 @@ Original model: https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
 Converted files: https://huggingface.co/Sporer/sherpa-onnx-cohere-transcribe-2.0-nano-int8
 The model is not part of this repository and is not bundled in the installer. Flowstate downloads one fixed revision of the converted files once, after checking the SHA-256 of each file, and changes nothing in them. Flowstate is not affiliated with or endorsed by Cohere.
 
-## Runtime libraries
+## Libraries inside the app
 
 | Component | License | Link |
 |---|---|---|
-| sherpa-onnx (`sherpa-onnx-node`, `sherpa-onnx-win-x64`) | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
-| ONNX Runtime (shipped inside sherpa-onnx-win-x64) | MIT | https://github.com/microsoft/onnxruntime |
-| Electron | MIT | https://github.com/electron/electron |
-| Chromium and its dependencies (shipped inside Electron) | various, see `LICENSES.chromium.html` in the install folder | https://www.chromium.org |
-| uiohook-napi | MIT | https://github.com/SnosMe/uiohook-napi |
-| libuiohook (compiled into uiohook-napi) | LGPL-3.0-or-later | https://github.com/kwhat/libuiohook |
-| koffi | MIT | https://github.com/Koromix/koffi |
-| better-sqlite3 | MIT | https://github.com/WiseLibs/better-sqlite3 |
-| SQLite (inside better-sqlite3) | Public domain | https://sqlite.org |
+| Tauri, with its single-instance plugin, wry and tao | MIT or Apache-2.0 | https://github.com/tauri-apps |
+| sherpa-onnx | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
+| ONNX Runtime (inside sherpa-onnx) | MIT | https://github.com/microsoft/onnxruntime |
+| cpal | Apache-2.0 | https://github.com/RustAudio/cpal |
+| rusqlite | MIT | https://github.com/rusqlite/rusqlite |
+| SQLite (inside rusqlite) | Public domain | https://sqlite.org |
+| ureq | MIT or Apache-2.0 | https://github.com/algesten/ureq |
+| ed25519-dalek | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek |
+| sha2, base64, serde, serde_json, uuid, unicode-normalization, windows-sys | MIT or Apache-2.0 | https://crates.io |
+| winreg | MIT | https://github.com/gentoo90/winreg-rs |
 
-### About libuiohook
-
-libuiohook is licensed under the GNU Lesser General Public License, version 3 or later. It is compiled into the native module `uiohook-napi.node`, which Flowstate ships as a separate file, `resources\app.asar.unpacked\node_modules\uiohook-napi\...`, next to the app and not inside its archive. You can replace that file with a build of your own, made from the libuiohook and uiohook-napi sources linked above. A copy of the LGPL is at https://www.gnu.org/licenses/lgpl-3.0.html.
+These build on more Rust packages. The full list with exact versions is in `src-tauri/Cargo.lock`. The window is shown by Microsoft Edge WebView2, which belongs to Windows and is not shipped with Flowstate.
 
 ## Fonts
 
-**Geist**, copyright The Geist Project Authors, and **Doto**, copyright The Doto Project Authors. Both are licensed under the SIL Open Font License 1.1. The font files and their full license texts are in `src/renderer/fonts`.
+**Geist**, copyright The Geist Project Authors, and **Doto**, copyright The Doto Project Authors. Both are licensed under the SIL Open Font License 1.1. The font files and their full license texts are in `src/renderer/fonts`. The recording pill uses smaller versions of both, renamed Flowstate Text and Flowstate Dots, in `src-tauri/fonts`.
 
 ## Build tools (not shipped)
 
-electron-builder (MIT) and @electron/rebuild (MIT) are used to build the installer. They are development dependencies and are not part of the installed app.
+electron-builder (MIT) makes the installer. It is a development dependency and not part of the installed app. Flowstate itself no longer uses Electron.
 
 ## Trademarks
 
-Wispr Flow is a trademark of its owner. Flowstate is an independent project and is not affiliated with it. Windows is a trademark of Microsoft. NVIDIA is a trademark of NVIDIA Corporation.
+Wispr Flow is a trademark of its owner. Flowstate is an independent project and is not affiliated with it. Windows is a trademark of Microsoft.

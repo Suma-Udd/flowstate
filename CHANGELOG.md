@@ -2,6 +2,17 @@
 
 All notable changes to Flowstate. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [semantic versioning](https://semver.org/).
 
+## [0.3.0]
+
+### Changed
+- Flowstate is rebuilt in Rust. It looks and works the same, and your settings, history, dictionary, snippets, Scratchpad and speech model stay where they are.
+- Much smaller and lighter: the download is about 7 MB instead of 108 MB, and with the window closed the app itself needs only a few MB of memory. The speech model still needs about 500 MB while it is loaded.
+- The recording pill is drawn by the app itself instead of by a browser window, with the same look.
+- If you had picked a microphone in Settings, General, pick it again after the update. Until then Flowstate uses the Windows default.
+
+### Removed
+- Electron, and with it Chromium and Node.js. The window now uses the WebView2 that is part of Windows.
+
 ## [0.2.0]
 
 ### Added

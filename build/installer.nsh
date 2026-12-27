@@ -3,6 +3,8 @@
 ; %LOCALAPPDATA%\flowstate\models is large and stays unless the user says no.
 !macro customUnInstall
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Flowstate"
+  ; What the window's browser keeps. Nothing of the user's is in it.
+  RMDir /r "$LOCALAPPDATA\flowstate\webview"
   ${ifNot} ${Silent}
     MessageBox MB_YESNO|MB_ICONQUESTION "Flowstate has been removed.$\r$\n$\r$\nKeep your settings, dictionary, snippets and history in:$\r$\n$APPDATA\flowstate$\r$\n$\r$\nYes = keep them (a reinstall picks up where you left off).$\r$\nNo = delete them permanently." IDYES keepData
     RMDir /r "$APPDATA\flowstate"
