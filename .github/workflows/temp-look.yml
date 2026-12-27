@@ -9,7 +9,7 @@ permissions:
 jobs:
   look:
     runs-on: windows-latest
-    timeout-minutes: 14
+    timeout-minutes: 18
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -35,14 +35,9 @@ jobs:
             }
             Pic $n
           }
-          function Quit { Get-Process Flowstate, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
-          Write-Host 'LOOK state left by the failed test'
-          Look 'after'
-          Get-Content "$data\config.json"
-          Get-Content "$data\logs\*.log" -Tail 8
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
-          Quit; Start-Process $exe; Start-Sleep 12; Look 'restart'
+          function Stack($n) {
           $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
+              $ErrorActionPreference = 'Continue'
           Write-Host "LOOK cdb: $($cdb.FullName)"
           if ($cdb) {
             $env:_NT_SYMBOL_PATH = 'srv*C:\sym*https://msdl.microsoft.com/download/symbols'
@@ -51,9 +46,19 @@ jobs:
             foreach ($id in $app.ProcessId, $web.ProcessId) {
               Write-Host "LOOK stack of $id"
               $job = Start-Job { param($c, $i) & $c -p $i -pv -c '~0k 40; ~*k 12; qd' } -ArgumentList $cdb.FullName, $id
-              [void](Wait-Job $job -Timeout 70); Receive-Job $job | Select-Object -First 260
+              [void](Wait-Job $job -Timeout 70); Receive-Job $job | Where-Object { $_ -notmatch 'ModLoad|^$' } | Select-Object -First 300
             }
           }
+          }
+          function Quit { Get-Process Flowstate, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
+          $ErrorActionPreference = 'Continue'
+          Write-Host 'LOOK state left by the failed test'
+          Look 'after'
+          Get-Content "$data\config.json"
+          Get-Content "$data\logs\*.log" -Tail 8
+          Stack 1
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+          Quit; Start-Process $exe; Start-Sleep 12; Look 'restart'; Stack 2
           Quit; Move-Item $model "$model-away"; Start-Process $exe; Start-Sleep 8; Look 'no-model'
           Quit; Remove-Item $model -Recurse -Force -ErrorAction SilentlyContinue; Move-Item "$model-away" $model
           Rename-Item "$env:LOCALAPPDATA\flowstate\webview" webview-old
