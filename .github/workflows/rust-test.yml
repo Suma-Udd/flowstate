@@ -1,0 +1,140 @@
+name: rust-test
+
+# Builds the small Rust test in rust-test/ and compares it with a normal
+# Flowstate installer on the same machine. Publishes nothing.
+
+on:
+  push:
+    branches: [claude/project-thread-a3thl4]
+    paths: ['rust-test/**', '.github/workflows/rust-test.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: rust-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: rust-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: rust-test/target
+          key: rust-debug-${{ hashFiles('rust-test/Cargo.lock') }}
+      - run: cargo test --locked
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # The test installer with pull requests 2, 3 and 4.
+      FLOWSTATE_RUN: '52023744759'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: rust-test/target
+          key: rust-release-${{ hashFiles('rust-test/Cargo.lock') }}
+
+      - name: Build the installer
+        working-directory: rust-test
+        run: npx --yes @tauri-apps/cli@2 build -- --locked
+
+      - name: Install it
+        shell: pwsh
+        run: |
+          $installer = Get-Item 'rust-test/target/release/bundle/nsis/*-setup.exe'
+          Copy-Item $installer 'Flowstate-Rust-Test-Setup.exe'
+          Write-Host ('Installer: {0:N1} MB' -f ((Get-Item 'Flowstate-Rust-Test-Setup.exe').Length / 1MB))
+          Start-Process ./Flowstate-Rust-Test-Setup.exe -ArgumentList '/S' -Wait
+          $exe = Join-Path $env:LOCALAPPDATA 'Flowstate Rust Test\flowstate-rust-test.exe'
+          if (-not (Test-Path $exe)) { throw 'The test app was not installed.' }
+          "RUST_EXE=$exe" | Out-File $env:GITHUB_ENV -Append
+
+      - name: Keep the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-test-installer
+          path: Flowstate-Rust-Test-Setup.exe
+          retention-days: 14
+
+      - name: Download the speech model with the app
+        shell: pwsh
+        run: |
+          $app = Start-Process $env:RUST_EXE -ArgumentList '--download-model' -Wait -PassThru
+          if ($app.ExitCode -ne 0) { throw 'The model download failed.' }
+
+      - name: Recognise a spoken sentence
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 16000, Sixteen, Mono
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile("$env:RUNNER_TEMP\spoken.wav", $format)
+          $voice.Speak('Please send me the report before the meeting on Friday.')
+          $voice.Dispose()
+          $app = Start-Process $env:RUST_EXE -ArgumentList '--transcribe', "$env:RUNNER_TEMP\spoken.wav", '--out', "$env:RUNNER_TEMP\transcript.json" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\transcript.json"
+          if ($app.ExitCode -ne 0) { throw 'Recognition failed.' }
+          if ((Get-Content "$env:RUNNER_TEMP\transcript.json" -Raw) -notmatch 'report.*meeting') { throw 'The words are wrong.' }
+
+      - name: Dictate into a text box
+        shell: powershell
+        run: ./rust-test/ci/dictate.ps1 -Exe $env:RUST_EXE -Wav "$env:RUNNER_TEMP\spoken.wav" -Expect 'report.*meeting' -Shots "$env:RUNNER_TEMP\shots"
+
+      - name: Compare with Flowstate
+        shell: pwsh
+        run: |
+          gh run download $env:FLOWSTATE_RUN -n flowstate-windows-installer -D "$env:RUNNER_TEMP\flowstate"
+          $installer = "$env:RUNNER_TEMP\flowstate\Flowstate-Setup.exe"
+          Write-Host ('Flowstate installer: {0:N1} MB' -f ((Get-Item $installer).Length / 1MB))
+          $dir = "$env:RUNNER_TEMP\flowstate-app"
+          Start-Process $installer -ArgumentList '/S', "/D=$dir" -Wait
+          Start-Sleep 5
+          Get-Process Flowstate -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" } | Stop-Process -Force
+          Start-Sleep 2
+
+          # A finished setup and the speech model, so both apps do the same work.
+          $env:FLOWSTATE_DATA_DIR = "$env:RUNNER_TEMP\flowstate-data"
+          New-Item -ItemType Directory -Force "$env:FLOWSTATE_DATA_DIR\flowstate", "$env:LOCALAPPDATA\flowstate\models" | Out-Null
+          '{"version":2,"onboarding":{"completed":true}}' | Set-Content "$env:FLOWSTATE_DATA_DIR\flowstate\config.json"
+          $name = 'cohere-transcribe-2.0-nano-int8'
+          $target = "$env:LOCALAPPDATA\flowstate\models"
+          Copy-Item "$env:LOCALAPPDATA\com.sumayer.flowstate.rusttest\models\$name" $target -Recurse
+          $files = @{}
+          Get-ChildItem "$target\$name" -File | ForEach-Object { $files[$_.Name] = (Get-FileHash $_.FullName).Hash.ToLower() }
+          @{ version = 2; modelName = $name; files = $files } | ConvertTo-Json | Set-Content "$target\.flowstate-model.json"
+
+          Start-Process $env:RUST_EXE -ArgumentList '--compare', '--flowstate', "`"$dir\Flowstate.exe`"" -Wait
+          $report = "$env:LOCALAPPDATA\com.sumayer.flowstate.rusttest\compare.json"
+          Get-Content $report
+          if ((Get-Content $report -Raw | ConvertFrom-Json).error) { throw 'The comparison did not finish.' }
+
+      - name: Look at the result
+        if: always()
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Start-Sleep 5
+          $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object Drawing.Bitmap $area.Width, $area.Height
+          [Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\shots" | Out-Null
+          $image.Save("$env:RUNNER_TEMP\shots\result.png")
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-test-screenshots
+          path: ${{ runner.temp }}\shots
+          retention-days: 14
