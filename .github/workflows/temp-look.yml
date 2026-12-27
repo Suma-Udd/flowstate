@@ -9,18 +9,71 @@ permissions:
 jobs:
   look:
     runs-on: windows-latest
-    timeout-minutes: 18
+    timeout-minutes: 14
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
       - shell: powershell
         run: |
+          Write-Host '== Update the last (not really, only keys)'
           gh run download 52112061871 -n flowstate-windows-installer -D new
-          gh release download v0.2.0 -p Flowstate-Setup.exe -D old
-          powershell -ExecutionPolicy Bypass -File scripts/windows-e2e.ps1 -Old "$pwd\old\Flowstate-Setup.exe" -Installer new/Flowstate-Setup.exe -Work "$env:RUNNER_TEMP\e2e"
-          Add-Type -AssemblyName System.Drawing
-          Get-ChildItem "$env:RUNNER_TEMP\e2e\*.png" | ForEach-Object { $image = [Drawing.Image]::FromFile($_.FullName); $small = New-Object Drawing.Bitmap $image, ([int]($image.Width * .7)), ([int]($image.Height * .7)); $stream = New-Object IO.MemoryStream; $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg); Write-Host "PICTURE $($_.BaseName) $([Convert]::ToBase64String($stream.ToArray()))" }
+          Start-Process new/Flowstate-Setup.exe -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Flowstate\Flowstate.exe"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Speech
+          Add-Type -ReferencedAssemblies System.Windows.Forms 'using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+          public static class N {
+            [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);
+            [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
+            public delegate IntPtr P(int c, IntPtr w, IntPtr l);
+            [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, P p, IntPtr m, uint t);
+            [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int c, IntPtr w, IntPtr l);
+            [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string n);
+            static P keep; public static List<string> Seen = new List<string>();
+            public static bool Hook() { keep = (c, w, l) => { Seen.Add(w.ToInt32().ToString("x") + " vk=" + Marshal.ReadInt32(l).ToString("x") + " flags=" + Marshal.ReadInt32(l, 8).ToString("x") + " ctrl=" + (GetAsyncKeyState(0xa2) & 0x8000) + " win=" + (GetAsyncKeyState(0x5b) & 0x8000)); return CallNextHookEx(IntPtr.Zero, c, w, l); }; return SetWindowsHookEx(13, keep, GetModuleHandle(null), 0) != IntPtr.Zero; }
+            public static string Front() { var h = GetForegroundWindow(); uint p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(200); GetWindowText(h, s, 200); return h + " pid=" + p + " " + s; }
+          }'
+          function Wait-Ui($ms) { $until = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $until) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 } }
+          function Pic($n) { $a=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $a.Width,$a.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $s=New-Object Drawing.Bitmap $i,([int]($a.Width*.6)),([int]($a.Height*.6)); $m=New-Object IO.MemoryStream; $s.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); Write-Host "PICTURE $n $([Convert]::ToBase64String($m.ToArray()))" }
+          function Procs { Get-Process Flowstate -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "process $($_.Id) cpu=$($_.CPU) title=$($_.MainWindowTitle)" } }
+          New-Item -ItemType Directory -Force "$env:APPDATA\flowstate" | Out-Null
+          '{"onboarding":{"completed":true},"llm":{"enabled":false},"ui":{"theme":"dark"}}' | Set-Content "$env:APPDATA\flowstate\config.json" -Encoding ascii
+          $first = Start-Process $exe -PassThru
+          for ($i = 0; $i -lt 60; $i++) { Start-Sleep 3; if (@(Get-Process Flowstate).Count -gt 1) { break } }
+          Start-Sleep 8
+          Write-Host "Model after $i"; Procs; Pic 'model'
+          Get-Process Flowstate | Stop-Process -Force; Start-Sleep 2
+          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 16000, Sixteen, Mono
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voice.SetOutputToWaveFile("$pwd\spoken.wav", $format); $voice.Speak('Please send me the report before the meeting on Friday.'); $voice.Dispose()
+          $env:FLOWSTATE_TEST_WAV = "$pwd\spoken.wav"
+          Start-Process $exe; Wait-Ui 12000; Procs
+          Write-Host "Front before the form: $([N]::Front())"
+          $form = New-Object Windows.Forms.Form -Property @{ Text = 'Paste here'; Width = 700; Height = 300; TopMost = $true }
+          $box = New-Object Windows.Forms.TextBox -Property @{ Multiline = $true; Dock = 'Fill' }
+          $form.Controls.Add($box); $form.Show(); $form.Activate(); [void][N]::SetForegroundWindow($form.Handle); [void]$box.Focus()
+          Wait-Ui 500
+          Write-Host "Hooked: $([N]::Hook())"
+          function Try-Keys($name, $gap) {
+            [N]::Seen.Clear(); $box.Text = ''
+            Write-Host "-- $name. Front: $([N]::Front()), form is $($form.Handle)"
+            [N]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Wait-Ui $gap; [N]::keybd_event(0x5b, 0, 1, [UIntPtr]::Zero)
+            Wait-Ui 1400; Pic "$name-held"
+            Write-Host "held: ctrl=$([N]::GetAsyncKeyState(0xa2)) win=$([N]::GetAsyncKeyState(0x5b)) front $([N]::Front())"
+            [N]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Wait-Ui $gap; [N]::keybd_event(0x5b, 0, 3, [UIntPtr]::Zero)
+            Wait-Ui 9000; Pic "$name-after"
+            [N]::Seen | ForEach-Object { Write-Host "   $_" }
+            Write-Host "text: '$($box.Text)' front $([N]::Front())"
+            Get-Content "$env:APPDATA\flowstate\logs\flowstate.log" -Tail 4 -ErrorAction SilentlyContinue
+          }
+          Try-Keys 'plain' 0
+          [void][N]::SetCursorPos($form.Left + 200, $form.Top + 150); [N]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [N]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Wait-Ui 500
+          Try-Keys 'clicked' 0
+          Try-Keys 'slow' 80
+          Procs
