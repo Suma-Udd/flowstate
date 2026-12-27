@@ -101,18 +101,23 @@ $env:FLOWSTATE_TEST_WAV = "$Work\spoken.wav"
 $app = Start-Process "$dir\Flowstate.exe" -PassThru
 Wait-Ui 12000
 Save-Screen 'home'
-$form = New-Object Windows.Forms.Form -Property @{ Text = 'Paste here'; Width = 700; Height = 300; TopMost = $true }
-$box = New-Object Windows.Forms.TextBox -Property @{ Multiline = $true; Dock = 'Fill' }
-$form.Controls.Add($box)
-$form.Show()
-Wait-Ui 500
 # Windows only lets a person bring a window to the front, so click it like one.
-[void][Native]::SetCursorPos($form.Left + 200, $form.Top + 150)
-[Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
-Wait-Ui 500
+# On a build machine the first click now and then goes nowhere.
+foreach ($try in 1..5) {
+  $form = New-Object Windows.Forms.Form -Property @{ Text = 'Paste here'; Width = 700; Height = 300; TopMost = $true }
+  $box = New-Object Windows.Forms.TextBox -Property @{ Multiline = $true; Dock = 'Fill' }
+  $form.Controls.Add($box)
+  $form.Show()
+  Wait-Ui 500
+  [void][Native]::SetCursorPos($form.Left + 200, $form.Top + 150)
+  [Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  Wait-Ui 500
+  if ([Native]::GetForegroundWindow() -eq $form.Handle) { break }
+  $form.Close()
+  if ($try -eq 5) { throw 'The text box did not come to the front, so nothing could be tested.' }
+}
 $before = 'the clipboard from before'
 [Windows.Forms.Clipboard]::SetText($before)
-Write-Host "Text box is in front: $([Native]::GetForegroundWindow() -eq $form.Handle)"
 
 $control = 0x11; $win = 0x5B; $up = 2
 function Switch-Keys($flags) {
