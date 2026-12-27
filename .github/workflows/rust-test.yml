@@ -31,7 +31,7 @@ jobs:
           cd ..
           New-Item -ItemType Directory app | Out-Null
           Copy-Item rust-test/target/release/flowstate-rust-test.exe app/Flowstate.exe
-          npx --yes electron-builder@26.15.3 --win nsis --x64 --prepackaged app --publish never -c.electronVersion=43.2.0 -c.nsis.packElevateHelper=false -c.extraMetadata.version=0.3.0
+          npx --yes electron-builder@26.15.3 --win nsis --x64 --prepackaged app --publish never "-c.electronVersion=43.2.0" "-c.nsis.packElevateHelper=false" "-c.extraMetadata.version=0.3.0"
           Get-ChildItem release
       - name: Update an installed 0.2.0
         shell: pwsh
@@ -50,7 +50,7 @@ jobs:
           Get-Content $config
           $cert = New-SelfSignedCertificate -DnsName localhost -CertStoreLocation Cert:\CurrentUser\My
           Export-PfxCertificate -Cert $cert -FilePath "$env:RUNNER_TEMP\test.pfx" -Password (ConvertTo-SecureString test -AsPlainText -Force) | Out-Null
-          node scripts/update-test.mjs --dir $dir --installer release/Flowstate-Setup.exe --version 0.3.0 --pfx "$env:RUNNER_TEMP\test.pfx"
+          node scripts/press-update.mjs --dir $dir --installer release/Flowstate-Setup.exe --version 0.3.0 --pfx "$env:RUNNER_TEMP\test.pfx"
           if ($LASTEXITCODE -ne 0) { throw 'The update did not work.' }
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Select-Object DisplayName, DisplayVersion, UninstallString | Format-List
           Get-Process Flowstate | Select-Object Id, Path

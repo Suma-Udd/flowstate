@@ -3,7 +3,7 @@
  * the new installer takes over. Windows only, for CI: it changes the installed
  * copy, so never run it on a PC where Flowstate is really used.
  *
- *   node scripts/update-test.mjs --dir <install folder> --installer <new Flowstate-Setup.exe>
+ *   node scripts/press-update.mjs --dir <install folder> --installer <new Flowstate-Setup.exe>
  *        --version <new version> --pfx <certificate for localhost, password "test">
  *
  * The installed app only trusts updates signed with the release key, which is
