@@ -13,6 +13,7 @@ pub mod history;
 pub mod hotkey;
 pub mod insights;
 pub mod language;
+pub mod loudness;
 pub mod model;
 pub mod pipeline;
 pub mod prompt;

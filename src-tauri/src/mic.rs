@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
+use flowstate_core::loudness;
 use serde_json::{json, Value};
 
 use crate::dictation::Event;
@@ -29,7 +30,7 @@ const LEVEL_EVERY: Duration = Duration::from_millis(33);
 pub const ID_PREFIX: &str = "wasapi:";
 pub const DEFAULT: &str = "default";
 
-/// How loud it is right now, for the pill and the window. An f32 from 0 to 1,
+/// How loud it looks right now, for the pill and the window. An f32 from 0 to 1,
 /// stored as bits.
 static LEVEL: AtomicU32 = AtomicU32::new(0);
 
@@ -193,7 +194,7 @@ impl Meter {
         if self.since.elapsed() < LEVEL_EVERY || self.count == 0 {
             return None;
         }
-        let level = (self.power / self.count as f32).sqrt().min(1.0);
+        let level = loudness::shown((self.power / self.count as f32).sqrt());
         *self = Self::new();
         Some(level)
     }

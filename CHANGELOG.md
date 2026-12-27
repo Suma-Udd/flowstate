@@ -11,6 +11,11 @@ All notable changes to Flowstate. The format follows [Keep a Changelog](https://
 - If you had picked a microphone in Settings, General, pick it again after the update. Until then Flowstate uses the Windows default.
 - The microphone turns off as soon as you let go of the keys, instead of 30 seconds later. It also no longer opens for a moment when you press only a part of the shortcut, such as Ctrl in Ctrl+C. Bluetooth headsets go back to their normal sound sooner. Start talking when "Get ready" is gone from the pill: a Bluetooth microphone can need a moment to turn on.
 
+### Fixed
+- The line on Home, in the recording pill and in the microphone tests now clearly moves when you talk or whisper. With a quiet microphone, such as a Bluetooth headset, it hardly moved.
+- The line also moves when you press Try it on Home. In 0.2.0 it stayed flat there.
+- The setup now also says "Got it, that works" with a quiet microphone.
+
 ### Removed
 - Electron, and with it Chromium and Node.js. The window now uses the WebView2 that is part of Windows.
 
