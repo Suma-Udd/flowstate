@@ -9,39 +9,53 @@ permissions:
 jobs:
   look:
     runs-on: windows-latest
-    timeout-minutes: 6
+    timeout-minutes: 14
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - shell: powershell
         run: |
           gh run download 52112061871 -n flowstate-windows-installer -D new
-          Start-Process new/Flowstate-Setup.exe -ArgumentList '/S' -Wait
+          gh release download v0.2.0 -p Flowstate-Setup.exe -D old
+          powershell -ExecutionPolicy Bypass -File scripts/windows-e2e.ps1 -Old "$pwd\old\Flowstate-Setup.exe" -Installer new/Flowstate-Setup.exe -Work "$env:RUNNER_TEMP\e2e"
           $exe = "$env:LOCALAPPDATA\Programs\Flowstate\Flowstate.exe"
+          $data = "$env:APPDATA\flowstate"
+          $model = "$env:LOCALAPPDATA\flowstate\models"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type 'using System; using System.Runtime.InteropServices; public static class N { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e); [StructLayout(LayoutKind.Sequential)] public struct R{public int l,t,r,b;} [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out R r); }'
           function Pic($n) { $a=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $a.Width,$a.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $s=New-Object Drawing.Bitmap $i,([int]($a.Width*.6)),([int]($a.Height*.6)); $m=New-Object IO.MemoryStream; $s.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); Write-Host "PICTURE $n $([Convert]::ToBase64String($m.ToArray()))" }
-          foreach ($port in $false, $true) {
-            if ($port) { $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222' }
-            $p = Start-Process $exe -PassThru
-            Start-Sleep 12
-            $p.Refresh(); Write-Host "port=$port responding=$($p.Responding) title=$($p.MainWindowTitle)"
-            Pic "$port-1"
-            if ($port) {
-              foreach ($path in 'json/version','json','json/list') { try { (Invoke-WebRequest "http://127.0.0.1:9222/$path" -UseBasicParsing -TimeoutSec 6).Content | Write-Host } catch { Write-Host "$path $_" } }
+          function Look($n) {
+            for ($t = 1; $t -le 3; $t++) {
+              $ok = try { (Invoke-WebRequest http://127.0.0.1:9222/json/version -UseBasicParsing -TimeoutSec 5).StatusCode } catch { "$_" }
+              Get-Process Flowstate -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "LOOK $n try=$t http=$ok pid=$($_.Id) responding=$($_.Responding) title=$($_.MainWindowTitle) cpu=$($_.CPU)" }
+              Start-Sleep 2
             }
-            $r = New-Object N+R; [void][N]::GetWindowRect($p.MainWindowHandle, [ref]$r); Write-Host "window $($r.l) $($r.t) $($r.r) $($r.b)"
-            # maximise button, top right
-            [void][N]::SetCursorPos($r.r - 69, $r.t + 20); Start-Sleep -Milliseconds 300
-            [N]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [N]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-            Start-Sleep 3
-            $p.Refresh(); [void][N]::GetWindowRect($p.MainWindowHandle, [ref]$r); Write-Host "after click responding=$($p.Responding) window $($r.l) $($r.t) $($r.r) $($r.b)"
-            Pic "$port-2"
-            Get-Content "$env:APPDATA\flowstate\logs\flowstate.log" -ErrorAction SilentlyContinue
-            Get-Process Flowstate | Stop-Process -Force; Start-Sleep 3
+            Pic $n
           }
-          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-          Start-Process $edge -ArgumentList '--headless=new','--remote-debugging-port=9223',"--user-data-dir=$env:TEMP\e",'about:blank'
-          Start-Sleep 6
-          try { (Invoke-WebRequest http://127.0.0.1:9223/json/version -UseBasicParsing -TimeoutSec 6).Content } catch { "edge $_" }
+          function Quit { Get-Process Flowstate, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
+          Write-Host 'LOOK state left by the failed test'
+          Look 'after'
+          Get-Content "$data\config.json"
+          Get-Content "$data\logs\*.log" -Tail 8
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+          Quit; Start-Process $exe; Start-Sleep 12; Look 'restart'
+          $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
+          Write-Host "LOOK cdb: $($cdb.FullName)"
+          if ($cdb) {
+            $env:_NT_SYMBOL_PATH = 'srv*C:\sym*https://msdl.microsoft.com/download/symbols'
+            $app = Get-CimInstance Win32_Process -Filter "Name='Flowstate.exe'" | Where-Object { $_.CommandLine -notmatch 'speech-worker' } | Select-Object -First 1
+            $web = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } | Select-Object -First 1
+            foreach ($id in $app.ProcessId, $web.ProcessId) {
+              Write-Host "LOOK stack of $id"
+              $job = Start-Job { param($c, $i) & $c -p $i -pv -c '~0k 40; ~*k 12; qd' } -ArgumentList $cdb.FullName, $id
+              [void](Wait-Job $job -Timeout 70); Receive-Job $job | Select-Object -First 260
+            }
+          }
+          Quit; Move-Item $model "$model-away"; Start-Process $exe; Start-Sleep 8; Look 'no-model'
+          Quit; Remove-Item $model -Recurse -Force -ErrorAction SilentlyContinue; Move-Item "$model-away" $model
+          Rename-Item "$env:LOCALAPPDATA\flowstate\webview" webview-old
+          Start-Process $exe; Start-Sleep 12; Look 'fresh-profile'
+          Quit; Rename-Item $data flowstate-old; Start-Process $exe; Start-Sleep 12; Look 'fresh-data'

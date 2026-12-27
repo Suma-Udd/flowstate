@@ -11,7 +11,7 @@ export async function cdp(port, { timeoutMs = 90_000, match = () => true } = {})
   while (!target) {
     if (Date.now() > deadline) throw new Error('No Flowstate window appeared.');
     try {
-      const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })).json();
       target = targets.find((entry) => entry.type === 'page' && /index\.html|tauri/.test(entry.url) && match(entry));
     } catch {
       // Not listening yet.
