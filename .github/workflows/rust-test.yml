@@ -92,6 +92,7 @@ jobs:
         run: ./rust-test/ci/dictate.ps1 -Exe $env:RUST_EXE -Wav "$env:RUNNER_TEMP\spoken.wav" -Expect 'report.*meeting' -Shots "$env:RUNNER_TEMP\shots"
 
       - name: Compare with Flowstate
+        timeout-minutes: 12
         shell: pwsh
         run: |
           gh run download $env:FLOWSTATE_RUN -n flowstate-windows-installer -D "$env:RUNNER_TEMP\flowstate"
@@ -114,7 +115,9 @@ jobs:
           Get-ChildItem "$target\$name" -File | ForEach-Object { $files[$_.Name] = (Get-FileHash $_.FullName).Hash.ToLower() }
           @{ version = 2; modelName = $name; files = $files } | ConvertTo-Json | Set-Content "$target\.flowstate-model.json"
 
-          Start-Process $env:RUST_EXE -ArgumentList '--compare', '--flowstate', "`"$dir\Flowstate.exe`"" -Wait
+          # Not -Wait: that also waits for the two apps it leaves running.
+          $compare = Start-Process $env:RUST_EXE -ArgumentList '--compare', '--flowstate', "`"$dir\Flowstate.exe`"" -PassThru
+          if (-not $compare.WaitForExit(360000)) { throw 'The comparison took too long.' }
           $report = "$env:LOCALAPPDATA\com.sumayer.flowstate.rusttest\compare.json"
           Get-Content $report
           if ((Get-Content $report -Raw | ConvertFrom-Json).error) { throw 'The comparison did not finish.' }
