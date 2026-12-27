@@ -25,14 +25,8 @@ const OWN_INPUT: usize = 0x464c_4f57;
 /// A key code no program reacts to.
 const VK_NOTHING: u16 = 0xe8;
 
-/// Windows can still say "not down" about a key that was pressed this short a
-/// time ago, for example when both keys of the shortcut go down together.
-const SETTLE_MS: u32 = 150;
-
 /// The hook is a plain function, so what it needs has to be in one place.
 static HOOK: Mutex<Option<(Latch, Sender<Event>)>> = Mutex::new(None);
-/// The key that went down last, and when.
-static LAST_DOWN: Mutex<(u16, u32)> = Mutex::new((0, 0));
 
 fn held(key: u16) -> bool {
     unsafe { GetAsyncKeyState(key.into()) as u16 & 0x8000 != 0 }
@@ -45,14 +39,8 @@ unsafe extern "system" fn on_key(code: i32, message: WPARAM, data: LPARAM) -> LR
         if key.dwExtraInfo != OWN_INPUT && code != VK_NOTHING {
             let down = matches!(message as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
             if let Some((latch, events)) = lock(&HOOK).as_mut() {
-                let mut last = lock(&LAST_DOWN);
-                let (last_code, last_time) = *last;
-                let just_pressed = |other| other == last_code && key.time.wrapping_sub(last_time) < SETTLE_MS;
-                if let Some(signal) = latch.handle(code, down, |other| just_pressed(other) || held(other)) {
+                if let Some(signal) = latch.handle(code, down, held) {
                     let _ = events.send(Event::Shortcut(signal));
-                }
-                if down {
-                    *last = (code, key.time);
                 }
             }
         }

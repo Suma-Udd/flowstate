@@ -14,11 +14,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - shell: powershell
         run: |
           Write-Host '== Update the last (not really, only keys)'
           gh run download 52112061871 -n flowstate-windows-installer -D new
-          Start-Process new/Flowstate-Setup.exe -ArgumentList '/S' -Wait
+          gh release download v0.2.0 -p Flowstate-Setup.exe -D old
+          powershell -ExecutionPolicy Bypass -File scripts/windows-e2e.ps1 -Old "$pwd\old\Flowstate-Setup.exe" -Installer new/Flowstate-Setup.exe -Work "$env:RUNNER_TEMP\e2e"
+          Write-Host "e2e exit $LASTEXITCODE"
+          $ErrorActionPreference = 'Continue'
           $exe = "$env:LOCALAPPDATA\Programs\Flowstate\Flowstate.exe"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Speech
           Add-Type -ReferencedAssemblies System.Windows.Forms 'using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -42,13 +48,6 @@ jobs:
           function Wait-Ui($ms) { $until = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $until) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 } }
           function Pic($n) { $a=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $a.Width,$a.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $s=New-Object Drawing.Bitmap $i,([int]($a.Width*.6)),([int]($a.Height*.6)); $m=New-Object IO.MemoryStream; $s.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); Write-Host "PICTURE $n $([Convert]::ToBase64String($m.ToArray()))" }
           function Procs { Get-Process Flowstate -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "process $($_.Id) cpu=$($_.CPU) title=$($_.MainWindowTitle)" } }
-          New-Item -ItemType Directory -Force "$env:APPDATA\flowstate" | Out-Null
-          '{"onboarding":{"completed":true},"llm":{"enabled":false},"ui":{"theme":"dark"}}' | Set-Content "$env:APPDATA\flowstate\config.json" -Encoding ascii
-          $first = Start-Process $exe -PassThru
-          for ($i = 0; $i -lt 60; $i++) { Start-Sleep 3; if (@(Get-Process Flowstate).Count -gt 1) { break } }
-          Start-Sleep 8
-          Write-Host "Model after $i"; Procs; Pic 'model'
-          Get-Process Flowstate | Stop-Process -Force; Start-Sleep 2
           $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 16000, Sixteen, Mono
           $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
           $voice.SetOutputToWaveFile("$pwd\spoken.wav", $format); $voice.Speak('Please send me the report before the meeting on Friday.'); $voice.Dispose()
@@ -73,7 +72,7 @@ jobs:
           }
           [void][N]::SetCursorPos($form.Left + 200, $form.Top + 150); [N]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [N]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Wait-Ui 500
           $hits = 0
-          foreach ($gap in 0, 0, 0, 0, 0, 0, 0, 0, 40, 40, 40, 40) {
+          foreach ($gap in 0, 0, 40) {
             $box.Text = ''
             if ($gap) { [N]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds $gap; [N]::keybd_event(0x5b, 0, 1, [UIntPtr]::Zero) }
             else { [N]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [N]::keybd_event(0x5b, 0, 1, [UIntPtr]::Zero) }
@@ -82,3 +81,7 @@ jobs:
             Wait-Ui 3500
             Write-Host "RAPID gap=$gap text='$($box.Text)' front $([N]::Front())"
           }
+          Procs
+          Get-ChildItem "$env:APPDATA\flowstate" -Recurse | ForEach-Object { Write-Host $_.FullName }
+          Get-Content "$env:APPDATA\flowstate\logs\flowstate.log" -Tail 12
+          Get-ChildItem "$env:RUNNER_TEMP\e2e\*.png" | ForEach-Object { $image = [Drawing.Image]::FromFile($_.FullName); $small = New-Object Drawing.Bitmap $image, ([int]($image.Width * .7)), ([int]($image.Height * .7)); $stream = New-Object IO.MemoryStream; $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg); Write-Host "PICTURE $($_.BaseName) $([Convert]::ToBase64String($stream.ToArray()))" }
