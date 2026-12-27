@@ -22,7 +22,8 @@ using System; using System.Runtime.InteropServices;
 public static class Native {
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
 }
 '@
 
@@ -103,7 +104,11 @@ Save-Screen 'home'
 $form = New-Object Windows.Forms.Form -Property @{ Text = 'Paste here'; Width = 700; Height = 300; TopMost = $true }
 $box = New-Object Windows.Forms.TextBox -Property @{ Multiline = $true; Dock = 'Fill' }
 $form.Controls.Add($box)
-$form.Show(); $form.Activate(); [void][Native]::SetForegroundWindow($form.Handle); [void]$box.Focus()
+$form.Show()
+Wait-Ui 500
+# Windows only lets a person bring a window to the front, so click it like one.
+[void][Native]::SetCursorPos($form.Left + 200, $form.Top + 150)
+[Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Wait-Ui 500
 $before = 'the clipboard from before'
 [Windows.Forms.Clipboard]::SetText($before)

@@ -59,7 +59,6 @@ jobs:
           $box = New-Object Windows.Forms.TextBox -Property @{ Multiline = $true; Dock = 'Fill' }
           $form.Controls.Add($box); $form.Show(); $form.Activate(); [void][N]::SetForegroundWindow($form.Handle); [void]$box.Focus()
           Wait-Ui 500
-          Write-Host "Hooked: $([N]::Hook())"
           function Try-Keys($name, $gap) {
             [N]::Seen.Clear(); $box.Text = ''
             Write-Host "-- $name. Front: $([N]::Front()), form is $($form.Handle)"
@@ -72,8 +71,14 @@ jobs:
             Write-Host "text: '$($box.Text)' front $([N]::Front())"
             Get-Content "$env:APPDATA\flowstate\logs\flowstate.log" -Tail 4 -ErrorAction SilentlyContinue
           }
-          Try-Keys 'plain' 0
           [void][N]::SetCursorPos($form.Left + 200, $form.Top + 150); [N]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [N]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Wait-Ui 500
-          Try-Keys 'clicked' 0
-          Try-Keys 'slow' 80
-          Procs
+          $hits = 0
+          foreach ($gap in 0, 0, 0, 0, 0, 0, 0, 0, 40, 40, 40, 40) {
+            $box.Text = ''
+            if ($gap) { [N]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds $gap; [N]::keybd_event(0x5b, 0, 1, [UIntPtr]::Zero) }
+            else { [N]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [N]::keybd_event(0x5b, 0, 1, [UIntPtr]::Zero) }
+            Wait-Ui 700
+            [N]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); [N]::keybd_event(0x5b, 0, 3, [UIntPtr]::Zero)
+            Wait-Ui 3500
+            Write-Host "RAPID gap=$gap text='$($box.Text)' front $([N]::Front())"
+          }
