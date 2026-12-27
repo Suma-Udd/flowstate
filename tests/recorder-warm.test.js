@@ -331,3 +331,85 @@ test('the renderer keeps a pre-roll ring and gates amplitude to live captures', 
   assert.match(source, /if \(next\.recording\) bridge\.amplitude/);
   assert.match(source, /graph\.ring\.tail\(\)/);
 });
+
+const commands = (window) => window.webContents.sent.map(([, command]) => command);
+
+test('a parked recorder is loaded but never opens the microphone by itself', () => {
+  const h = harness();
+  h.manager.park();
+  h.manager.park();
+  assert.equal(h.windows.length, 1);
+  h.window().webContents.emit('did-finish-load');
+  h.fire();
+  assert.deepEqual(commands(h.window()), []);
+  assert.equal(h.manager.isWarm(), false);
+  assert.equal(h.window().isDestroyed(), false);
+});
+
+test('a press uses the parked window and opens the chosen microphone at once', async () => {
+  const h = harness();
+  h.manager.park();
+  h.window().webContents.emit('did-finish-load');
+  const started = h.manager.start({ deviceId: 'd' });
+  assert.equal(h.windows.length, 1, 'no new window to wait for');
+  assert.deepEqual(commands(h.window()), [{ type: 'open', deviceId: 'd' }]);
+  h.manager.cancel();
+  await assert.rejects(started, RecorderCancelledError);
+});
+
+test('a press while the parked window is still loading opens once it has loaded', async () => {
+  const h = harness();
+  h.manager.park();
+  const started = h.manager.start({ deviceId: 'd' });
+  assert.deepEqual(commands(h.window()), []);
+  h.window().webContents.emit('did-finish-load');
+  assert.equal(h.windows.length, 1);
+  assert.deepEqual(commands(h.window()), [{ type: 'open', deviceId: 'd' }]);
+  h.manager.cancel();
+  await assert.rejects(started, RecorderCancelledError);
+});
+
+test('after the warm hold the microphone closes and a parked window takes over', async () => {
+  const h = harness();
+  h.manager.park();
+  const used = await dictate(h);
+  h.fire();
+  assert.equal(used.isDestroyed(), true, 'the open microphone is gone');
+  assert.equal(h.windows.length, 2);
+  h.window().webContents.emit('did-finish-load');
+  assert.deepEqual(commands(h.window()), []);
+  assert.equal(h.manager.isWarm(), false);
+});
+
+test('an ordinary Ctrl shortcut closes the microphone and parks again', () => {
+  const h = harness();
+  h.manager.park();
+  h.window().webContents.emit('did-finish-load');
+  h.manager.prewarm({ deviceId: 'd' });
+  const armed = h.window();
+  assert.deepEqual(commands(armed), [{ type: 'open', deviceId: 'd' }]);
+  h.manager.cancelPrewarm();
+  assert.equal(armed.isDestroyed(), true);
+  assert.equal(h.windows.length, 2);
+  h.window().webContents.emit('did-finish-load');
+  assert.deepEqual(commands(h.window()), []);
+});
+
+test('a parked window that cannot load is not recreated in a loop', () => {
+  const h = harness();
+  h.manager.park();
+  h.window().webContents.emit('did-fail-load', {}, -6, 'missing');
+  assert.equal(h.windows.length, 1);
+  assert.equal(h.window().isDestroyed(), true);
+  void h.manager.start({ deviceId: 'd' }).catch(() => {});
+  assert.equal(h.windows.length, 2, 'the next press opens a new one');
+  h.manager.cancel();
+});
+
+test('dispose removes the parked window and does not park another', () => {
+  const h = harness();
+  h.manager.park();
+  h.manager.dispose();
+  assert.equal(h.window().isDestroyed(), true);
+  assert.equal(h.windows.length, 1);
+});

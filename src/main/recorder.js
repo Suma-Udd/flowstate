@@ -9,8 +9,8 @@ const wall = () => performance.timeOrigin + performance.now();
 
 // How long the open microphone is kept after a dictation, so a quick second
 // press starts instantly instead of paying the cold open again. Past this the
-// recorder window is destroyed: nothing is resident at idle (G4) and Windows
-// stops showing the microphone-in-use indicator.
+// recorder window is destroyed, so Windows stops showing the
+// microphone-in-use indicator. A fresh parked window (see park) replaces it.
 const DEFAULT_WARM_HOLD_MS = 30_000;
 // A first-key "arm" that never becomes a dictation (Ctrl+C) lets go quickly.
 const DEFAULT_SPECULATIVE_HOLD_MS = 1_500;
@@ -76,6 +76,7 @@ function createRecorderManager({
   let active;
   let holdTimer = null;
   let disposed = false;
+  let parking = false;
   const listeners = new Map();
 
   function senderIsWindow(event) {
@@ -92,7 +93,7 @@ function createRecorderManager({
 
   function permissionIsRecorderAudio(webContents, permission, details) {
     return Boolean(
-      win
+      win?.wanted
       && webContents?.id === win.window.webContents.id
       && permission === 'media'
       && (!details?.mediaTypes || details.mediaTypes.includes('audio'))
@@ -130,18 +131,24 @@ function createRecorderManager({
     if (closing && !closing.window.isDestroyed()) closing.window.destroy();
   }
 
+  // Drop the window and its microphone, and leave a parked one in its place.
+  function retireWindow() {
+    destroyWindow();
+    if (parking && !disposed) createWindow();
+  }
+
   // Keep the microphone open for `ms`, then drop the whole renderer.
   function holdThenClose(ms) {
     clearHold();
     if (!win) return;
     if (!(ms > 0)) {
-      destroyWindow();
+      retireWindow();
       return;
     }
     const holding = win;
     holdTimer = timers.setTimeout(() => {
       holdTimer = null;
-      if (win === holding && !active) destroyWindow();
+      if (win === holding && !active) retireWindow();
     }, ms);
   }
 
@@ -160,7 +167,7 @@ function createRecorderManager({
     const error = reason instanceof Error ? reason : new Error(String(reason));
     settleFailure(capture, error);
     active = undefined;
-    destroyWindow();
+    retireWindow();
     if (surface) onError(error.message);
   }
 
@@ -312,17 +319,21 @@ function createRecorderManager({
     // A warm, idle microphone that goes away (unplugged, sleep) is not a
     // dictation failure: drop it silently and open a fresh one next time.
     win.ready.reject(new Error(reason));
-    destroyWindow();
+    retireWindow();
   });
 
   function lose(lost, error) {
     if (win !== lost) return;
     lost.ready.reject(error);
     if (active) failCapture(active, error);
+    // Not replaced: a parked window that cannot load would be recreated
+    // forever. The next press opens a new one.
     else destroyWindow();
   }
 
-  function createWindow(deviceId) {
+  // Loads the recorder page without touching the microphone. It opens the
+  // microphone only once openMicrophone() has claimed it.
+  function createWindow() {
     const callAt = wall();
     const window = new BrowserWindow({
       title: 'Flowstate Recorder',
@@ -337,11 +348,17 @@ function createRecorderManager({
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        // A parked page has been hidden for a long time when it is needed.
+        // Chromium would slow its timers to one a minute, and with them the
+        // check that notices a microphone that delivers no audio.
+        backgroundThrottling: false,
       },
     });
     const created = {
       window,
-      deviceId,
+      deviceId: null,
+      wanted: false,
+      loaded: false,
       opened: false,
       info: null,
       permission: 'not-asked',
@@ -356,10 +373,8 @@ function createRecorderManager({
 
     window.webContents.once('did-finish-load', () => {
       created.marks.loaded = wall();
-      if (win === created && !window.isDestroyed()) {
-        created.marks.cmdSent = wall();
-        window.webContents.send('recorder:command', { type: 'open', deviceId });
-      }
+      created.loaded = true;
+      if (created.wanted) sendOpen(created);
     });
     window.webContents.once('did-fail-load', (_event, code, description) => {
       lose(created, new Error(`Recorder renderer failed to load (${code}: ${description}).`));
@@ -379,9 +394,36 @@ function createRecorderManager({
     return created;
   }
 
+  function sendOpen(target) {
+    if (win !== target || target.window.isDestroyed()) return;
+    target.marks.cmdSent = wall();
+    target.window.webContents.send('recorder:command', {
+      type: 'open',
+      deviceId: target.deviceId,
+    });
+  }
+
+  // The window with `deviceId` open or opening: the current one, the parked
+  // one, or a new one.
   function ensureWindow(deviceId) {
-    if (win && win.deviceId !== deviceId) destroyWindow();
-    return win ?? createWindow(deviceId);
+    if (win?.wanted && win.deviceId !== deviceId) destroyWindow();
+    const target = win ?? createWindow();
+    if (!target.wanted) {
+      target.wanted = true;
+      target.deviceId = deviceId;
+      target.marks.call = wall();
+      if (target.loaded) sendOpen(target);
+    }
+    return target;
+  }
+
+  // From now on keep a recorder page loaded, with the microphone closed,
+  // whenever no microphone is open. A press then waits only for the microphone
+  // itself, not for a new process and page as well.
+  function park() {
+    if (disposed) return;
+    parking = true;
+    if (!win) createWindow();
   }
 
   function beginWhenOpen(capture, target) {
@@ -440,14 +482,14 @@ function createRecorderManager({
   function prewarm({ deviceId = null } = {}) {
     if (disposed || active) return;
     if (deviceId !== null && typeof deviceId !== 'string') return;
-    if (win && win.deviceId === deviceId) return;
+    if (win?.wanted && win.deviceId === deviceId) return;
     ensureWindow(deviceId).speculative = true;
     holdThenClose(speculativeHoldMs);
   }
 
   // The speculative open was a false alarm (an ordinary Ctrl shortcut).
   function cancelPrewarm() {
-    if (win?.speculative && !active) destroyWindow();
+    if (win?.speculative && !active) retireWindow();
   }
 
   // The keys were let go. A microphone that is still being retried has missed
@@ -499,6 +541,7 @@ function createRecorderManager({
     giveUpRetrying,
     isCapturing: () => Boolean(active),
     isWarm: () => Boolean(win?.opened),
+    park,
     prewarm,
     start,
     stop,

@@ -23,6 +23,7 @@ All notable changes to Flowstate. The format follows [Keep a Changelog](https://
 ### Fixed
 - When Windows refuses the microphone, Flowstate tries again with a freshly opened one while the keys are held, instead of losing the dictation at the first refusal.
 - The message now says whether Windows or Flowstate refused the microphone, and the log file records the exact reason.
+- Less of the first word is cut off when you have not dictated for a while. The recorder now stays ready in the background with the microphone off, so a press only waits for the microphone itself.
 
 ## [0.1.0]
 

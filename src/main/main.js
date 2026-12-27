@@ -277,6 +277,8 @@ function startDictationRuntime() {
     },
   });
   hotkeyManager.start();
+  // Loads the recorder page only. The microphone stays closed until a press.
+  recorderManager.park();
   configStore.on('change', (config) => {
     if (
       JSON.stringify(hotkeyManager?.getChord())
