@@ -9,11 +9,14 @@ const wall = () => performance.timeOrigin + performance.now();
 
 // How long the open microphone is kept after a dictation, so a quick second
 // press starts instantly instead of paying the cold open again. Past this the
-// recorder window is destroyed: nothing is resident at idle (G4) and Windows
-// stops showing the microphone-in-use indicator.
+// recorder window is destroyed, so Windows stops showing the
+// microphone-in-use indicator. A fresh parked window (see park) replaces it.
 const DEFAULT_WARM_HOLD_MS = 30_000;
 // A first-key "arm" that never becomes a dictation (Ctrl+C) lets go quickly.
 const DEFAULT_SPECULATIVE_HOLD_MS = 1_500;
+// A refused microphone is opened again from scratch, after these waits, while
+// the keys are still held. The refusal is sometimes temporary.
+const DENIED_RETRY_DELAYS_MS = Object.freeze([250, 600, 1_200]);
 
 class RecorderCancelledError extends Error {
   constructor(message = 'Recorder capture was cancelled.') {
@@ -45,8 +48,11 @@ function createRecorderManager({
   onAmplitude = () => {},
   onError = () => {},
   onMarks = () => {},
+  // One line of plain text per microphone problem, for the log file.
+  onDiagnostic = () => {},
   getWarmHoldMs = () => DEFAULT_WARM_HOLD_MS,
   speculativeHoldMs = DEFAULT_SPECULATIVE_HOLD_MS,
+  retryDelaysMs = DENIED_RETRY_DELAYS_MS,
   timers = { setTimeout, clearTimeout },
   now = () => performance.now(),
 } = {}) {
@@ -70,6 +76,7 @@ function createRecorderManager({
   let active;
   let holdTimer = null;
   let disposed = false;
+  let parking = false;
   const listeners = new Map();
 
   function senderIsWindow(event) {
@@ -86,7 +93,7 @@ function createRecorderManager({
 
   function permissionIsRecorderAudio(webContents, permission, details) {
     return Boolean(
-      win
+      win?.wanted
       && webContents?.id === win.window.webContents.id
       && permission === 'media'
       && (!details?.mediaTypes || details.mediaTypes.includes('audio'))
@@ -99,7 +106,11 @@ function createRecorderManager({
   );
   session.setPermissionRequestHandler(
     (webContents, permission, callback, details) => {
-      callback(permissionIsRecorderAudio(webContents, permission, details));
+      const granted = permissionIsRecorderAudio(webContents, permission, details);
+      if (win && webContents?.id === win.window.webContents.id) {
+        win.permission = granted ? 'granted' : 'refused';
+      }
+      callback(granted);
     }
   );
 
@@ -120,24 +131,32 @@ function createRecorderManager({
     if (closing && !closing.window.isDestroyed()) closing.window.destroy();
   }
 
+  // Drop the window and its microphone, and leave a parked one in its place.
+  function retireWindow() {
+    destroyWindow();
+    if (parking && !disposed) createWindow();
+  }
+
   // Keep the microphone open for `ms`, then drop the whole renderer.
   function holdThenClose(ms) {
     clearHold();
     if (!win) return;
     if (!(ms > 0)) {
-      destroyWindow();
+      retireWindow();
       return;
     }
     const holding = win;
     holdTimer = timers.setTimeout(() => {
       holdTimer = null;
-      if (win === holding && !active) destroyWindow();
+      if (win === holding && !active) retireWindow();
     }, ms);
   }
 
   function settleFailure(capture, reason) {
     if (!capture || capture.settled) return;
     capture.settled = true;
+    if (capture.retryTimer !== null) timers.clearTimeout(capture.retryTimer);
+    capture.retryTimer = null;
     const error = reason instanceof Error ? reason : new Error(String(reason));
     capture.started.reject(error);
     capture.completed.reject(error);
@@ -148,8 +167,55 @@ function createRecorderManager({
     const error = reason instanceof Error ? reason : new Error(String(reason));
     settleFailure(capture, error);
     active = undefined;
-    destroyWindow();
+    retireWindow();
     if (surface) onError(error.message);
+  }
+
+  // Never a device name or anything that was said: the log file is something a
+  // user may copy into a public issue.
+  function describeFailure(cause, reason) {
+    const clean = (value) =>
+      String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'none';
+    return (
+      `Microphone error name=${clean(cause?.name)} `
+      + `detail="${clean(cause?.message || reason)}" `
+      + `stage=${win.opened ? 'open' : 'opening'} `
+      + `afterMs=${Math.round(wall() - win.marks.call)} `
+      + `appPermission=${win.permission} `
+      + `device=${win.deviceId === null ? 'default' : 'chosen'} `
+      + `dictating=${active ? 'yes' : 'no'} `
+      + `attempt=${(active?.retries ?? 0) + 1}`
+    );
+  }
+
+  function diagnose(line) {
+    try {
+      onDiagnostic(line);
+    } catch {
+      // Logging must never decide whether a dictation works.
+    }
+  }
+
+  // The microphone was refused before it opened: throw the window away and try
+  // a new one. False when this failure is not one a retry could help.
+  function retryDenied(capture, cause, error) {
+    if (
+      win.opened
+      || cause?.name !== 'NotAllowedError'
+      || capture.retries >= retryDelaysMs.length
+    ) {
+      return false;
+    }
+    const delay = retryDelaysMs[capture.retries];
+    capture.retries += 1;
+    capture.lastDenial = error;
+    destroyWindow();
+    capture.retryTimer = timers.setTimeout(() => {
+      capture.retryTimer = null;
+      if (active !== capture || capture.settled || disposed) return;
+      beginWhenOpen(capture, ensureWindow(capture.deviceId));
+    }, delay);
+    return true;
   }
 
   addListener('recorder:opened', (event, metadata) => {
@@ -179,6 +245,9 @@ function createRecorderManager({
     if (!senderIsActive(event) || active.settled || active.startedResolved) return;
     active.startedResolved = true;
     active.marks.started = wall();
+    if (active.retries > 0) {
+      diagnose(`Microphone opened after ${active.retries} retries.`);
+    }
     active.started.resolve(win.info);
     onMarks(Object.freeze({
       ...win.marks,
@@ -235,30 +304,36 @@ function createRecorderManager({
     holdThenClose(getWarmHoldMs());
   });
 
-  addListener('recorder:error', (event, message) => {
+  addListener('recorder:error', (event, message, cause) => {
     if (!senderIsWindow(event)) return;
     const reason =
       typeof message === 'string' && message.trim()
         ? message.trim().slice(0, 500)
         : 'Microphone capture failed.';
+    diagnose(describeFailure(cause, reason));
     if (active) {
-      failCapture(active, new Error(reason));
+      const error = new Error(reason);
+      if (!retryDenied(active, cause, error)) failCapture(active, error);
       return;
     }
     // A warm, idle microphone that goes away (unplugged, sleep) is not a
     // dictation failure: drop it silently and open a fresh one next time.
     win.ready.reject(new Error(reason));
-    destroyWindow();
+    retireWindow();
   });
 
   function lose(lost, error) {
     if (win !== lost) return;
     lost.ready.reject(error);
     if (active) failCapture(active, error);
+    // Not replaced: a parked window that cannot load would be recreated
+    // forever. The next press opens a new one.
     else destroyWindow();
   }
 
-  function createWindow(deviceId) {
+  // Loads the recorder page without touching the microphone. It opens the
+  // microphone only once openMicrophone() has claimed it.
+  function createWindow() {
     const callAt = wall();
     const window = new BrowserWindow({
       title: 'Flowstate Recorder',
@@ -273,13 +348,20 @@ function createRecorderManager({
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        // A parked page has been hidden for a long time when it is needed.
+        // Chromium would slow its timers to one a minute, and with them the
+        // check that notices a microphone that delivers no audio.
+        backgroundThrottling: false,
       },
     });
     const created = {
       window,
-      deviceId,
+      deviceId: null,
+      wanted: false,
+      loaded: false,
       opened: false,
       info: null,
+      permission: 'not-asked',
       speculative: false,
       ready: deferred(),
       marks: { call: callAt, created: wall() },
@@ -291,10 +373,8 @@ function createRecorderManager({
 
     window.webContents.once('did-finish-load', () => {
       created.marks.loaded = wall();
-      if (win === created && !window.isDestroyed()) {
-        created.marks.cmdSent = wall();
-        window.webContents.send('recorder:command', { type: 'open', deviceId });
-      }
+      created.loaded = true;
+      if (created.wanted) sendOpen(created);
     });
     window.webContents.once('did-fail-load', (_event, code, description) => {
       lose(created, new Error(`Recorder renderer failed to load (${code}: ${description}).`));
@@ -314,9 +394,52 @@ function createRecorderManager({
     return created;
   }
 
+  function sendOpen(target) {
+    if (win !== target || target.window.isDestroyed()) return;
+    target.marks.cmdSent = wall();
+    target.window.webContents.send('recorder:command', {
+      type: 'open',
+      deviceId: target.deviceId,
+    });
+  }
+
+  // The window with `deviceId` open or opening: the current one, the parked
+  // one, or a new one.
   function ensureWindow(deviceId) {
-    if (win && win.deviceId !== deviceId) destroyWindow();
-    return win ?? createWindow(deviceId);
+    if (win?.wanted && win.deviceId !== deviceId) destroyWindow();
+    const target = win ?? createWindow();
+    if (!target.wanted) {
+      target.wanted = true;
+      target.deviceId = deviceId;
+      target.marks.call = wall();
+      if (target.loaded) sendOpen(target);
+    }
+    return target;
+  }
+
+  // From now on keep a recorder page loaded, with the microphone closed,
+  // whenever no microphone is open. A press then waits only for the microphone
+  // itself, not for a new process and page as well.
+  function park() {
+    if (disposed) return;
+    parking = true;
+    if (!win) createWindow();
+  }
+
+  function beginWhenOpen(capture, target) {
+    target.ready.promise.then(
+      () => {
+        if (
+          active === capture
+          && !capture.settled
+          && win === target
+          && !target.window.isDestroyed()
+        ) {
+          target.window.webContents.send('recorder:command', { type: 'begin' });
+        }
+      },
+      () => {}
+    );
   }
 
   function start({ deviceId = null } = {}) {
@@ -339,6 +462,10 @@ function createRecorderManager({
       startedResolved: false,
       settled: false,
       lastAmplitudeAt: null,
+      deviceId,
+      retries: 0,
+      retryTimer: null,
+      lastDenial: null,
       warm: target.opened,
       marks: { startCall: wall() },
     };
@@ -346,20 +473,7 @@ function createRecorderManager({
     // handler here prevents that intentional rejection becoming process noise.
     capture.completed.promise.catch(() => {});
     active = capture;
-
-    target.ready.promise.then(
-      () => {
-        if (
-          active === capture
-          && !capture.settled
-          && win === target
-          && !target.window.isDestroyed()
-        ) {
-          target.window.webContents.send('recorder:command', { type: 'begin' });
-        }
-      },
-      () => {}
-    );
+    beginWhenOpen(capture, target);
     return capture.started.promise;
   }
 
@@ -368,14 +482,22 @@ function createRecorderManager({
   function prewarm({ deviceId = null } = {}) {
     if (disposed || active) return;
     if (deviceId !== null && typeof deviceId !== 'string') return;
-    if (win && win.deviceId === deviceId) return;
+    if (win?.wanted && win.deviceId === deviceId) return;
     ensureWindow(deviceId).speculative = true;
     holdThenClose(speculativeHoldMs);
   }
 
   // The speculative open was a false alarm (an ordinary Ctrl shortcut).
   function cancelPrewarm() {
-    if (win?.speculative && !active) destroyWindow();
+    if (win?.speculative && !active) retireWindow();
+  }
+
+  // The keys were let go. A microphone that is still being retried has missed
+  // everything that was said, so report the refusal instead of opening it.
+  function giveUpRetrying() {
+    if (active?.lastDenial && !active.startedResolved) {
+      failCapture(active, active.lastDenial);
+    }
   }
 
   function stop() {
@@ -416,8 +538,10 @@ function createRecorderManager({
     cancel,
     cancelPrewarm,
     dispose,
+    giveUpRetrying,
     isCapturing: () => Boolean(active),
     isWarm: () => Boolean(win?.opened),
+    park,
     prewarm,
     start,
     stop,
@@ -428,6 +552,7 @@ module.exports = {
   AMPLITUDE_INTERVAL_MS,
   DEFAULT_SPECULATIVE_HOLD_MS,
   DEFAULT_WARM_HOLD_MS,
+  DENIED_RETRY_DELAYS_MS,
   MAX_CAPTURE_SECONDS,
   OUTPUT_SAMPLE_RATE,
   RecorderCancelledError,

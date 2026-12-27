@@ -96,7 +96,6 @@
 
   .panel-name {
     font: var(--t-micro);
-    letter-spacing: var(--t-micro-tracking);
     text-transform: uppercase;
     color: var(--text-dim);
     margin-bottom: var(--sp-5);
@@ -187,7 +186,6 @@
   }
 
   .is-micro {
-    letter-spacing: var(--t-micro-tracking);
     text-transform: uppercase;
   }
 
@@ -273,7 +271,6 @@
   .contrast th {
     text-align: left;
     font: var(--t-micro);
-    letter-spacing: var(--t-micro-tracking);
     text-transform: uppercase;
     color: var(--text-dim);
     padding: var(--sp-2);
@@ -298,7 +295,6 @@
     padding: 0 var(--sp-2);
     border-radius: var(--r-full);
     font: var(--t-micro);
-    letter-spacing: var(--t-micro-tracking);
     text-transform: uppercase;
   }
 
@@ -420,7 +416,7 @@
 
   var COLOR_GROUPS = [
     ['Surfaces', [
-      ['--bg', 'App canvas, sidebar'],
+      ['--bg', 'App canvas'],
       ['--surface', 'Cards, content panel'],
       ['--surface-alt', 'Inset areas, table stripes, inputs'],
       ['--surface-hover', 'Row and button hover']
@@ -479,7 +475,7 @@
   var ZLAYERS = [
     ['--z-base', 'Document flow'],
     ['--z-raised', 'Hover lift, sticky table headers'],
-    ['--z-sticky', 'Sidebar, tab strip'],
+    ['--z-sticky', 'Top bar'],
     ['--z-dropdown', 'Menus, comboboxes'],
     ['--z-scrim', 'Dialog backdrop'],
     ['--z-modal', 'Dialogs, confirmations'],
@@ -632,9 +628,6 @@
       var weight = tokenValue(panel, name + '-weight');
       var lh = tokenValue(panel, name + '-lh');
       var meta = name + '  ·  ' + size + ' / ' + lh + '  ·  weight ' + weight
-        + (name === '--t-micro'
-            ? '  ·  tracking ' + tokenValue(panel, '--t-micro-tracking') + ', uppercase'
-            : '')
         + '  ·  ' + use;
       row.appendChild(s);
       row.appendChild(el('div', 'type-meta', meta));

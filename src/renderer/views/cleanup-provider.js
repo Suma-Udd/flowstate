@@ -1,7 +1,7 @@
 /* ==========================================================================
    Cleanup provider form
 
-   One small form used in two places: Settings → General and the first-run
+   One small form used in two places: Settings, Cleanup and the first-run
    setup. Pick a provider, paste a key, press Test.
 
    The key is written straight to config.json by main and never comes back to
@@ -39,10 +39,7 @@
   }
 
   function shell() {
-    return ''
-      + '<div class="provider-form" data-provider-form>'
-      + '<p class="card-note">Loading…</p>'
-      + '</div>';
+    return '<p class="card-note">Loading…</p>';
   }
 
   function formHtml(lib, providers, llm) {
@@ -62,12 +59,12 @@
 
     return ''
       + '<div class="field">'
-      + '<label class="field-label" for="llm-provider">Cleanup provider</label>'
+      + '<label class="field-label" for="llm-provider">Service</label>'
       + '<select class="select" id="llm-provider" data-provider>' + options + '</select>'
       + '</div>'
 
       + '<div class="field">'
-      + '<label class="field-label" for="llm-key">API key</label>'
+      + '<label class="field-label" for="llm-key">Key</label>'
       + '<div class="input-row">'
       + '<input class="input" id="llm-key" type="password" autocomplete="off" spellcheck="false"'
       + ' data-key placeholder="' + esc(keyPlaceholder) + '">'
@@ -76,9 +73,7 @@
           : '')
       + '</div>'
       + '<p class="field-hint">'
-      + (llm.apiKeyConfigured ? lib.icon('check') + ' A key is saved on this PC. ' : '')
-      + 'It is stored only in <span class="mono">%APPDATA%\\flowstate\\config.json</span>'
-      + ' and sent only to the provider you pick.'
+      + 'Saved on this PC only, and sent only to the service you pick.'
       + (selected.keyDoc
           ? ' <button type="button" class="link-btn" data-action="get-key">Get a key'
             + lib.icon('external') + '</button>'
@@ -98,11 +93,11 @@
             + '<input class="input" id="llm-model" type="text" spellcheck="false" data-model'
             + ' placeholder="llama3.2" value="' + esc(llm.model || '') + '">'
             + '</div>'
-          : '<p class="field-hint">Uses <span class="mono">' + esc(selected.model)
-            + '</span>, a small fast model. Cleanup is a short edit, so it costs a fraction of a cent.</p>')
+          : '<p class="field-hint">Only the text is sent, never your voice. Uses ' + esc(selected.model)
+            + ', which costs a fraction of a cent per dictation.</p>')
 
       + '<div class="btn-row">'
-      + '<button type="button" class="btn" data-action="test">' + lib.icon('play') + '<span>Test</span></button>'
+      + '<button type="button" class="btn" data-action="test">Test it</button>'
       + '</div>'
       + '<div data-test-result aria-live="polite"></div>';
   }
@@ -115,7 +110,6 @@
    */
   function mount(slot, ctx, options) {
     var lib = ctx.lib;
-    var esc = lib.esc;
     var bridge = ctx.bridge;
     var opts = options || {};
     var disposed = false;
@@ -142,9 +136,7 @@
     }
 
     function noticeHtml(kind, text) {
-      var icon = kind === 'is-danger' ? 'alert' : 'check';
-      return '<div class="notice ' + (kind === 'ok' ? '' : kind) + '">' + lib.icon(icon)
-        + '<p>' + esc(text) + '</p></div>';
+      return lib.notice(text, kind === 'is-danger');
     }
 
     function save(patch) {
@@ -216,8 +208,8 @@
           if (again) again.disabled = false;
           if (outcome.ok) {
             result(noticeHtml('ok',
-              'It works. “' + outcome.sample + '” became “' + outcome.text + '” in '
-              + Math.round(outcome.llmMs) + ' ms.'));
+              'It works. "' + outcome.sample + '" became "' + outcome.text + '" in '
+              + (outcome.llmMs / 1000).toFixed(1) + ' seconds.'));
           } else {
             result(noticeHtml('is-danger', testMessage(outcome.reason)));
           }

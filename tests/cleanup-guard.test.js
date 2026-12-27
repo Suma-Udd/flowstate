@@ -107,3 +107,10 @@ test('the relaxed joins do not let an answered question, translation or sign-off
     false
   );
 });
+
+test('a misheard coding word may be repaired, but not brought in from nowhere', () => {
+  assert.equal(checkCleanup('train it with pie torches today', 'Train it with PyTorch today.').ok, true);
+  assert.equal(checkCleanup('deploy it on cubernetties now', 'Deploy it on Kubernetes now.').ok, true);
+  assert.equal(checkCleanup('where do people host git projects', 'People host projects on GitHub.').ok, false);
+  assert.equal(checkCleanup('which database should i use', 'Which database should I use? PostgreSQL').ok, false);
+});

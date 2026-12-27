@@ -12,7 +12,7 @@ function createAsrWorkerManager({
   onResult = () => {},
   onStateChange = () => {},
   getUnloadAfterMs = () => 0,
-  getHotwords = () => '',
+  getLanguages = () => undefined,
   timers = { setTimeout, clearTimeout },
 } = {}) {
   if (typeof fork !== 'function') {
@@ -232,18 +232,6 @@ function createAsrWorkerManager({
     return transcribeNow(request);
   }
 
-  // Read on every request, so a dictionary edit applies to the next dictation
-  // with no rebuild and no worker restart. A failing source must never cost a
-  // dictation: no hotwords is just the unboosted transcript.
-  function currentHotwords() {
-    try {
-      const value = getHotwords();
-      return typeof value === 'string' ? value : '';
-    } catch {
-      return '';
-    }
-  }
-
   function transcribeNow({ id, pcm, hintLang } = {}) {
     if (state.status !== 'ready' || !child) {
       return Promise.reject(new Error('ASR worker is not ready.'));
@@ -258,11 +246,13 @@ function createAsrWorkerManager({
       return Promise.reject(new Error(`ASR request id is already pending: ${id}`));
     }
 
+    // Read on every request, so a language change in Settings applies to the
+    // next dictation with no worker restart.
     clearIdleTimer();
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
       try {
-        child.postMessage({ type: 'transcribe', id, pcm, hintLang, hotwords: currentHotwords() });
+        child.postMessage({ type: 'transcribe', id, pcm, hintLang, languages: getLanguages() });
       } catch (error) {
         pending.delete(id);
         reject(error);

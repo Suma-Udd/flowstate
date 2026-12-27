@@ -1,18 +1,6 @@
 /* ==========================================================================
-   Settings · System — startup, the speech model, and history retention.
-
-   Issue #19 wires every real control here to #17's channels and puts a
-   confirmation dialog in front of the two destructive rows (re-download,
-   clear history).
-
-   Two rows the #09 mockup carried have no backing config field and are
-   dropped rather than wired to nothing: "Keep running when the window
-   closes" is not a setting — main.js is a tray-first app unconditionally
-   (window-all-closed never quits) — so it becomes a plain statement of fact,
-   not a toggle nobody can turn off. "Database" size/count has no durable
-   source until History's own issue (#28/#29) lands a real SQLite file; this
-   screen shows the honest pre-database buffer count instead of a fabricated
-   total.
+   Settings, App: starting with Windows, the speech model, and how long
+   dictations are kept. The two things that cannot be undone ask first.
    ========================================================================== */
 
 (function (root, factory) {
@@ -23,28 +11,31 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var STATUS = {
-    loaded: ['is-success', 'Loaded'],
-    loading: ['is-warn', 'Loading'],
-    missing: ['is-danger', 'Not downloaded']
+  /* src/main/model-manager.js getState().phase, in words. */
+  var PHASE = {
+    ready: 'Cohere Transcribe 2 Nano, ready to go.',
+    downloading: 'Downloading',
+    verifying: 'Checking the download',
+    installing: 'Unpacking',
+    checking: 'Checking'
   };
+  var BUSY = ['downloading', 'verifying', 'installing'];
 
-  /* Real model-manager phases (src/main/model-manager.js getState().phase),
-     as opposed to the fixture's decorative loaded/loading/missing status —
-     the same mapping dictation.js's speech-model card uses. */
-  var PHASE_BADGE = {
-    ready: ['is-success', 'Loaded'],
-    downloading: ['is-warn', 'Downloading'],
-    verifying: ['is-warn', 'Verifying'],
-    installing: ['is-warn', 'Installing'],
-    checking: ['is-warn', 'Checking'],
-    missing: ['is-danger', 'Not downloaded'],
-    corrupt: ['is-danger', 'Not downloaded'],
-    cancelled: ['is-danger', 'Not downloaded'],
-    error: ['is-danger', 'Error']
-  };
+  function modelLine(state) {
+    var text = PHASE[state.phase] || 'Not downloaded.';
+    return BUSY.indexOf(state.phase) !== -1 && Number.isFinite(state.percent)
+      ? text + ', ' + Math.round(state.percent) + '%'
+      : text;
+  }
 
-  var MODEL_DISPLAY = { name: 'Parakeet TDT 0.6B v3', quantisation: 'int8' };
+  function select(esc, name, label, options, selected) {
+    return '<select class="select" aria-label="' + esc(label) + '" data-' + name + '>'
+      + options.map(function (option) {
+          return '<option value="' + option[0] + '"' + (option[0] === selected ? ' selected' : '') + '>'
+            + esc(option[1]) + '</option>';
+        }).join('')
+      + '</select>';
+  }
 
   return {
     fixture: 'settings',
@@ -52,275 +43,149 @@
     html: function (ctx, s) {
       var lib = ctx.lib;
       var esc = lib.esc;
-      var icon = lib.icon;
-      var row = lib.row;
       var sys = s.system;
 
-      var startup = ''
-        + row('Start on login', null, sys.autostart.hint,
-            lib.toggle('autostart', 'Start on login', sys.autostart.enabled))
-        + row('Start minimised to tray', null, sys.startMinimised.hint,
-            lib.toggle('minimised', 'Start minimised to tray', sys.startMinimised.enabled))
-        + row('Keep running when the window closes',
-            'Always on', sys.closeToTray.hint, null);
-
-      var m = sys.model;
-      var status = STATUS[m.status] || ['', m.status];
-
-      var model = ''
-        + '<div class="row">'
-        + '<div class="row-main">'
-        + '<p class="row-label">Model</p>'
-        + '<p class="row-value" data-model-value>' + esc(m.name) + ' · ' + esc(m.quantisation)
-        + ' · ' + lib.num(m.sizeMb) + ' MB</p>'
-        + '</div>'
-        + '<div class="row-action"><span class="badge ' + status[0] + '" data-model-badge>'
-        + esc(status[1]) + '</span></div>'
-        + '</div>'
-
-        + '<div class="row">'
-        + '<div class="row-main">'
-        + '<p class="row-label">Location</p>'
-        + '<p class="row-value"><span class="mono" data-model-location>' + esc(m.location) + '</span></p>'
-        + '</div>'
-        + '<div class="row-action">'
-        + '<button type="button" class="btn" data-action="reveal-model">' + icon('folder')
-        + '<span>Show</span></button>'
-        + '</div>'
-        + '</div>'
-
-        + row('Unload when idle', null, m.unloadHint,
-            '<label class="visually-hidden" for="unload">Unload when idle</label>'
-            + '<select class="select" id="unload" data-unload-select>'
-            + m.unloadOptions.map(function (minutes) {
-                return '<option value="' + minutes + '"'
-                  + (minutes === m.unloadAfterMinutes ? ' selected' : '') + '>'
-                  + (minutes === 0 ? 'Never' : minutes + ' minutes') + '</option>';
-              }).join('')
-            + '</select>')
-
-        + row('Re-download model', 'Removes the local copy and fetches it again', null,
-            '<button type="button" class="btn is-danger" data-action="redownload">' + icon('refresh')
-            + '<span>Re-download</span></button>');
-
-      var h = sys.history;
-      var history = ''
-        + row('Keep dictations for', null,
-            'Retention also appears on the History screen, next to the data it governs.',
-            '<label class="visually-hidden" for="retention">Keep dictations for</label>'
-            + '<select class="select" id="retention" data-retention-select>'
-            + h.retentionOptions.map(function (option) {
-                return '<option value="' + option.days + '"'
-                  + (option.days === h.retentionDays ? ' selected' : '') + '>'
-                  + esc(option.label) + '</option>';
-              }).join('')
-            + '</select>')
-
-        + row('Database', null,
-            'A durable, cross-restart database lands with History (#28/#29). Until then'
-            + ' this counts dictations held in memory since Flowstate last started.',
-            '<span class="badge" data-history-count>' + lib.num(h.dictations) + ' dictations</span>')
-
-        + row('Location', '<span class="mono">' + esc(h.location) + '</span>',
-            'Local only. Nothing in this file ever leaves the machine.', null)
-
-        + row('Clear history', 'Deletes every dictation held this session', null,
-            '<button type="button" class="btn is-danger" data-action="clear-history">' + icon('trash')
-            + '<span>Clear history</span></button>');
-
-      return ''
-        + '<header class="page-head">'
-        + '<div>'
-        + '<h1 class="page-title">Settings</h1>'
-        + '<p class="page-sub">Everything here persists immediately. There is no Save'
-        + ' button because there is nothing to save.</p>'
-        + '</div>'
-        + '</header>'
-
+      return lib.pageHead('Settings', 'Changes save on their own.')
         + ctx.tabs('/settings/system')
+        + '<section class="rows" aria-label="App">'
+        + lib.row('Start with Windows', null, 'Waits quietly in the tray.',
+            lib.toggle('autostart', 'Start with Windows', sys.autostart.enabled))
+        + lib.row('Start hidden', null, 'No window when your PC starts.',
+            lib.toggle('minimised', 'Start hidden', sys.startMinimised.enabled))
 
-        + '<div class="stack is-loose">'
-        + '<section><h2 class="group-label">Startup</h2>'
-        + '<div class="card is-flush"><div class="rows">' + startup + '</div></div></section>'
-        + '<section><h2 class="group-label">Speech model</h2>'
-        + '<div class="card is-flush"><div class="rows" data-model-rows>' + model + '</div>'
-        + '<div class="row-notice" data-model-notice aria-live="polite"></div></div></section>'
-        + '<section><h2 class="group-label">History</h2>'
-        + '<div class="card is-flush"><div class="rows" data-history-rows>' + history + '</div></div></section>'
-        + '</div>';
+        + '<div class="row">'
+        + '<div class="row-main"><p class="row-label">Speech model</p>'
+        + '<p class="row-hint" data-model-line>' + PHASE.ready + '</p></div>'
+        + '<div class="row-action">'
+        + '<button type="button" class="btn is-quiet" data-action="reveal-model">Show folder</button>'
+        + '<button type="button" class="btn" data-action="redownload">Download again</button></div>'
+        + '<div class="row-wide" data-model-notice aria-live="polite"></div>'
+        + '</div>'
+
+        + lib.row('Free up memory after', null,
+            'Unloads the model when you haven\'t dictated for a while. The next dictation then starts slower.',
+            select(esc, 'unload-select', 'Free up memory after', sys.model.unloadOptions.map(function (minutes) {
+              return [minutes, minutes === 0 ? 'Never' : minutes + ' minutes'];
+            }), sys.model.unloadAfterMinutes))
+
+        + lib.row('Keep history for', null, 'Older dictations get deleted.',
+            select(esc, 'retention-select', 'Keep history for', sys.history.retentionOptions.map(function (option) {
+              return [option.days, option.days === 0 ? 'Forever' : option.label];
+            }), sys.history.retentionDays)
+            + '<button type="button" class="btn is-danger" data-action="clear-history">Clear all</button>')
+        + '</section>';
     },
 
     mount: function (root, ctx) {
       var lib = ctx.lib;
       var bridge = ctx.bridge;
+      var doc = root.ownerDocument;
       var disposed = false;
       var unsubscribers = [];
+
+      if (!bridge) return function () {};
 
       function on(unsubscribe) {
         if (typeof unsubscribe === 'function') unsubscribers.push(unsubscribe);
       }
+
       function guarded(fn) {
         return function () {
-          if (disposed) return;
-          fn.apply(null, arguments);
+          if (!disposed) fn.apply(null, arguments);
         };
       }
 
-      function teardown() {
-        disposed = true;
-        for (var i = 0; i < unsubscribers.length; i++) unsubscribers[i]();
+      function log(error) {
+        if (typeof console !== 'undefined' && console.error) console.error(error);
       }
 
-      if (!bridge) return teardown;
+      /* --- what is saved: one row, one key ---------------------------------- */
 
-      /* --- startup toggles, live -------------------------------------------- */
+      var autostart = root.querySelector('#autostart');
+      var minimised = root.querySelector('#minimised');
+      var unload = root.querySelector('[data-unload-select]');
+      var retention = root.querySelector('[data-retention-select]');
+      var config = null;
 
-      var autostartToggle = root.querySelector('#autostart');
-      var minimisedToggle = root.querySelector('#minimised');
+      function paintConfig(next) {
+        config = next;
+        autostart.checked = config.system.autostart;
+        minimised.checked = config.system.startMinimised;
+        unload.value = String(config.asr.unloadAfterMinutes);
+        retention.value = String(config.history.retentionDays);
+      }
 
-      function wireToggle(input, patch) {
-        if (!input) return;
+      function save(input, patch) {
         input.addEventListener('change', guarded(function () {
-          var checked = input.checked;
-          bridge.config.set(patch(checked)).catch(guarded(function () {
-            input.checked = !checked;
+          bridge.config.set(patch()).catch(guarded(function (error) {
+            if (config) paintConfig(config); // it did not stick, so do not show it
+            lib.toast(doc, lib.ipcErrorMessage(error));
           }));
         }));
       }
-      wireToggle(autostartToggle, function (checked) { return { system: { autostart: checked } }; });
-      wireToggle(minimisedToggle, function (checked) { return { system: { startMinimised: checked } }; });
-
-      /* --- speech model card, live ------------------------------------------ */
-
-      var modelBadgeEl = root.querySelector('[data-model-badge]');
-      var modelValueEl = root.querySelector('[data-model-value]');
-      var modelLocationEl = root.querySelector('[data-model-location]');
-      var unloadSelect = root.querySelector('[data-unload-select]');
-      var modelRowsEl = root.querySelector('[data-model-rows]');
-      var modelNoticeEl = root.querySelector('[data-model-notice]');
-
-      function paintModel(state) {
-        var variant = PHASE_BADGE[state.phase] || ['', state.phase];
-        var label = variant[1];
-        if ((state.phase === 'downloading' || state.phase === 'verifying'
-             || state.phase === 'installing') && Number.isFinite(state.percent)) {
-          label += ' — ' + state.percent + '%';
-        }
-        modelBadgeEl.className = 'badge ' + variant[0];
-        modelBadgeEl.textContent = label;
-        modelValueEl.textContent = MODEL_DISPLAY.name + ' · ' + MODEL_DISPLAY.quantisation
-          + ' · ' + lib.num(Math.round(state.totalBytes / (1024 * 1024))) + ' MB';
-        modelLocationEl.textContent = state.modelsDirectory;
-        if (modelNoticeEl) modelNoticeEl.innerHTML = lib.modelNoticeHtml(state);
-      }
-
-      if (bridge.model && typeof bridge.model.status === 'function') {
-        bridge.model.status().then(guarded(paintModel)).catch(function (error) {
-          if (typeof console !== 'undefined' && console.error) console.error(error);
-        });
-        if (typeof bridge.model.onProgress === 'function') {
-          on(bridge.model.onProgress(guarded(paintModel)));
-        }
-      }
-
-      if (unloadSelect) {
-        unloadSelect.addEventListener('change', guarded(function () {
-          var minutes = Number(unloadSelect.value);
-          bridge.config.set({ asr: { unloadAfterMinutes: minutes } }).catch(function () {});
-        }));
-      }
-
-      if (modelRowsEl) {
-        modelRowsEl.addEventListener('click', guarded(function (event) {
-          var reveal = event.target.closest('[data-action="reveal-model"]');
-          if (reveal && bridge.app && typeof bridge.app.reveal === 'function') {
-            bridge.app.reveal('model').catch(function () {});
-            return;
-          }
-          var redownload = event.target.closest('[data-action="redownload"]');
-          if (!redownload || !bridge.model) return;
-          lib.confirmDialog(root.ownerDocument, {
-            title: 'Re-download the speech model?',
-            body: 'This removes the local copy and fetches it again. Dictation is unavailable '
-              + 'until the download finishes.',
-            confirmLabel: 'Re-download',
-            danger: true
-          }).then(guarded(function (confirmed) {
-            if (!confirmed) return;
-            bridge.model.download().catch(function () {
-              /* model.onProgress carries the failure into the badge. */
-            });
-          }));
-        }));
-      }
-
-      /* --- history: retention (real) + session count + clear (real, scoped) - */
-
-      var retentionSelect = root.querySelector('[data-retention-select]');
-      if (retentionSelect) {
-        retentionSelect.addEventListener('change', guarded(function () {
-          var days = Number(retentionSelect.value);
-          bridge.config.set({ history: { retentionDays: days } }).catch(function () {});
-        }));
-      }
-
-      var historyCountEl = root.querySelector('[data-history-count]');
-      var historyRowsEl = root.querySelector('[data-history-rows]');
-
-      function refreshHistoryCount() {
-        if (!bridge.history || typeof bridge.history.recent !== 'function' || !historyCountEl) return;
-        bridge.history.recent(10_000).then(guarded(function (entries) {
-          var count = Array.isArray(entries) ? entries.length : 0;
-          historyCountEl.textContent = lib.num(count) + (count === 1 ? ' dictation' : ' dictations');
-        })).catch(function () {
-          /* #28 has not landed yet; the fixture's count stays on screen. */
-        });
-      }
-      refreshHistoryCount();
-
-      if (bridge.dictation && typeof bridge.dictation.onResult === 'function') {
-        on(bridge.dictation.onResult(guarded(refreshHistoryCount)));
-      }
-
-      if (historyRowsEl) {
-        historyRowsEl.addEventListener('click', guarded(function (event) {
-          var button = event.target.closest('[data-action="clear-history"]');
-          if (!button || !bridge.history || typeof bridge.history.clear !== 'function') return;
-          lib.confirmDialog(root.ownerDocument, {
-            title: 'Clear history?',
-            body: 'This deletes every dictation Flowstate is currently holding. This cannot be undone.',
-            confirmLabel: 'Clear history',
-            danger: true
-          }).then(guarded(function (confirmed) {
-            if (!confirmed) return;
-            bridge.history.clear().then(guarded(refreshHistoryCount)).catch(function () {});
-          }));
-        }));
-      }
-
-      /* --- initial real-data fetch, then live subscriptions ------------------ */
 
       if (bridge.config && typeof bridge.config.get === 'function') {
-        bridge.config.get().then(guarded(function (config) {
-          if (autostartToggle) autostartToggle.checked = config.system.autostart;
-          if (minimisedToggle) minimisedToggle.checked = config.system.startMinimised;
-          if (unloadSelect) unloadSelect.value = String(config.asr.unloadAfterMinutes);
-          if (retentionSelect) retentionSelect.value = String(config.history.retentionDays);
-        })).catch(function (error) {
-          if (typeof console !== 'undefined' && console.error) console.error(error);
-        });
-
-        if (typeof bridge.config.onChange === 'function') {
-          on(bridge.config.onChange(guarded(function (config) {
-            if (autostartToggle) autostartToggle.checked = config.system.autostart;
-            if (minimisedToggle) minimisedToggle.checked = config.system.startMinimised;
-            if (unloadSelect) unloadSelect.value = String(config.asr.unloadAfterMinutes);
-            if (retentionSelect) retentionSelect.value = String(config.history.retentionDays);
-          })));
-        }
+        save(autostart, function () { return { system: { autostart: autostart.checked } }; });
+        save(minimised, function () { return { system: { startMinimised: minimised.checked } }; });
+        save(unload, function () { return { asr: { unloadAfterMinutes: Number(unload.value) } }; });
+        save(retention, function () { return { history: { retentionDays: Number(retention.value) } }; });
+        bridge.config.get().then(guarded(paintConfig)).catch(log);
+        if (typeof bridge.config.onChange === 'function') on(bridge.config.onChange(guarded(paintConfig)));
       }
 
-      return teardown;
+      /* --- speech model ----------------------------------------------------- */
+
+      var modelLineEl = root.querySelector('[data-model-line]');
+      var modelNotice = root.querySelector('[data-model-notice]');
+
+      if (bridge.model && typeof bridge.model.status === 'function') {
+        var paintModel = guarded(function (state) {
+          modelLineEl.textContent = modelLine(state);
+          modelNotice.innerHTML = lib.modelNoticeHtml(state);
+        });
+        bridge.model.status().then(paintModel).catch(log);
+        if (typeof bridge.model.onProgress === 'function') on(bridge.model.onProgress(paintModel));
+      }
+
+      /* --- buttons ---------------------------------------------------------- */
+
+      var ACTIONS = {
+        'reveal-model': function () {
+          return bridge.app.reveal('model');
+        },
+        redownload: function () {
+          return lib.confirmDialog(doc, {
+            title: 'Download the speech model again?',
+            body: 'This removes the copy on this PC first. You can\'t dictate until the download is done.',
+            confirmLabel: 'Download again'
+          }).then(function (yes) {
+            // A failed download shows up through onProgress.
+            if (yes) bridge.model.download().catch(log);
+          });
+        },
+        'clear-history': function () {
+          return lib.confirmDialog(doc, {
+            title: 'Delete every dictation?',
+            body: 'Your whole history on this PC gets deleted. This can\'t be undone.',
+            confirmLabel: 'Delete everything',
+            danger: true
+          }).then(function (yes) {
+            if (!yes) return undefined;
+            return bridge.history.clear().then(function () { lib.toast(doc, 'History cleared'); });
+          });
+        }
+      };
+
+      root.addEventListener('click', guarded(function (event) {
+        var button = event.target.closest('[data-action]');
+        var action = button && ACTIONS[button.getAttribute('data-action')];
+        if (action) action().catch(function (error) { lib.toast(doc, lib.ipcErrorMessage(error)); });
+      }));
+
+      return function teardown() {
+        disposed = true;
+        for (var i = 0; i < unsubscribers.length; i++) unsubscribers[i]();
+      };
     }
   };
 });

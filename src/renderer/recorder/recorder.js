@@ -5,6 +5,7 @@ import {
   createPrerollRing,
   createWorkletMessageHandler,
   float32ToInt16,
+  mediaErrorMessage,
   resampleWindowedSinc,
 } from './audio-utils.mjs';
 
@@ -20,22 +21,6 @@ let queue = Promise.resolve();
 // Wall-clock marks (ms, comparable with the main process) for the start-up
 // latency harness. Cheap enough to always collect.
 const stamp = () => performance.timeOrigin + performance.now();
-
-function mediaErrorMessage(error) {
-  if (error?.name === 'NotAllowedError') {
-    return 'Microphone permission was denied.';
-  }
-  if (error?.name === 'NotFoundError') {
-    return 'No microphone is available.';
-  }
-  if (error?.name === 'OverconstrainedError') {
-    return 'The configured microphone is not available.';
-  }
-  if (error?.name === 'NotReadableError') {
-    return 'The microphone could not be opened.';
-  }
-  return error?.message || String(error);
-}
 
 function stopStream(stream) {
   for (const track of stream?.getTracks() ?? []) track.stop();
@@ -245,6 +230,9 @@ bridge.onCommand((command) => {
       const active = graph;
       graph = undefined;
       if (active) await cleanup(active).catch(() => {});
-      bridge.error(mediaErrorMessage(error));
+      bridge.error(mediaErrorMessage(error), {
+        name: error?.name,
+        message: error?.message,
+      });
     });
 });

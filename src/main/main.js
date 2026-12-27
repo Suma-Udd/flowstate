@@ -20,7 +20,6 @@ const {
 } = require('electron');
 const { uIOhook } = require('uiohook-napi');
 const { createAsrWorkerManager } = require('./asr-worker');
-const { buildStreamHotwords } = require('../worker/hotwords');
 const { createAutostartManager } = require('./autostart');
 const { createConfigStore } = require('./config');
 const { createDictionaryStore } = require('./dict-store');
@@ -180,12 +179,8 @@ function startWorker(modelsDirectory) {
   workerManager = createAsrWorkerManager({
     fork: (...args) => utilityProcess.fork(...args),
     workerPath,
-    workerArgs: [modelsDirectory, configStore.get().asr.hotwords === false ? '0' : '1'],
-    getHotwords: () => (
-      configStore.get().asr.hotwords === false
-        ? ''
-        : buildStreamHotwords(dictionaryStore?.list() ?? [])
-    ),
+    workerArgs: [modelsDirectory],
+    getLanguages: () => configStore.get().asr.languages,
     getUnloadAfterMs: () => configStore.get().asr.unloadAfterMinutes * 60_000,
     onStateChange: ({ status, error }) => {
       if (status === 'ready') {
@@ -241,6 +236,7 @@ function startDictationRuntime() {
         : DEFAULT_WARM_HOLD_MS;
     },
     onAmplitude: (amplitude) => dictationController?.pushAmplitude(amplitude),
+    onDiagnostic: (line) => appLogger.note(line),
   });
   dictationController = createDictationController({
     recorder: recorderManager,
@@ -281,6 +277,8 @@ function startDictationRuntime() {
     },
   });
   hotkeyManager.start();
+  // Loads the recorder page only. The microphone stays closed until a press.
+  recorderManager.park();
   configStore.on('change', (config) => {
     if (
       JSON.stringify(hotkeyManager?.getChord())
@@ -419,7 +417,7 @@ async function initialise() {
   // Its own session partition, never session.defaultSession: recorder.js sets
   // its own permission handler there for the real dictation capture, and
   // Electron only keeps the last handler a session receives. An isolated
-  // partition means the Dictation screen's live level meter cannot fight that
+  // partition means the level meter in Settings cannot fight that
   // handler for the audio-permission grant.
   microphonePreviewService = createMicPreviewService({
     BrowserWindow,
@@ -504,6 +502,8 @@ async function initialise() {
       },
     },
     onWindowState: (window) => shellBridge?.notifyWindowState(window),
+    onPillState: (state) => ipcBridge?.notifyDictationState(state),
+    onPillAmplitude: (level) => ipcBridge?.notifyDictationLevel(level),
   });
   modelWindowController = createModelWindowController({
     BrowserWindow,

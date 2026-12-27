@@ -24,6 +24,7 @@ const GAUGE_STEP = 50;
 const DIFF_CELL_LIMIT = 4_000_000;
 
 const PERIODS = Object.freeze({
+  today: Object.freeze({ key: 'today', label: 'Today', days: 1 }),
   last7: Object.freeze({ key: 'last7', label: 'Last 7 days', days: 7 }),
   last30: Object.freeze({ key: 'last30', label: 'Last 30 days', days: 30 }),
   all: Object.freeze({ key: 'all', label: 'All time', days: null }),
@@ -197,7 +198,7 @@ function createInsights({ db, flush = () => {}, version = () => 0, now = Date.no
 
   function periodFor(period = 'last30') {
     const resolved = typeof period === 'string' ? PERIODS[period] : undefined;
-    if (!resolved) throw new TypeError('insights period must be last7, last30 or all.');
+    if (!resolved) throw new TypeError('insights period must be today, last7, last30 or all.');
     return resolved;
   }
 

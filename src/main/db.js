@@ -259,7 +259,7 @@ function appLabel(exe) {
 
 /* The renderer-facing shape. Field names follow
    src/renderer/fixtures/history.json, which #29's screen was designed
-   against; `text` is what was pasted, for the Dictation screen's recent list.
+   against; `text` is what was pasted, for the recent list on Home.
    `relative` ("2 minutes ago") is deliberately absent: it goes stale the
    moment it is computed, so it belongs to whoever paints it. */
 function entryFromRow(row) {

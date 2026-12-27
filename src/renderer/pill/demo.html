@@ -70,7 +70,6 @@
 
 .demo-label {
   font: var(--t-micro);
-  letter-spacing: var(--t-micro-tracking);
   text-transform: uppercase;
   color: var(--text-dim);
 }
@@ -98,7 +97,6 @@
 
 .backdrop-title {
   font: var(--t-micro);
-  letter-spacing: var(--t-micro-tracking);
   text-transform: uppercase;
   color: var(--text-dim);
   margin-bottom: var(--sp-4);
@@ -131,31 +129,23 @@
 <!-- Must mirror pill.html. tests/pill.test.js asserts the two carry the same
      glyph and body hooks, so a state added to one cannot be missed here. -->
 <template id="pill-template">
-  <div class="pill-stage" data-pill-stage data-visible="false" data-anim="on">
+  <div class="pill-stage" data-theme="dark" data-pill-stage data-visible="false" data-anim="on">
     <div class="pill" data-pill data-state="idle-armed">
-      <span class="pill-tint" aria-hidden="true"></span>
-
-      <span class="pill-glyph" aria-hidden="true">
-        <span class="pill-dot" data-glyph="dot"></span>
-        <svg class="pill-icon" data-glyph="check" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="2" stroke-linecap="round"
-             stroke-linejoin="round" focusable="false">
-          <path d="m5 13 4 4 10-10"/>
-        </svg>
-        <svg class="pill-icon" data-glyph="alert" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="1.75" stroke-linecap="round"
-             stroke-linejoin="round" focusable="false">
-          <path d="M12 4 2 20h20L12 4Z"/><path d="M12 10v5"/><path d="M12 18h.01"/>
-        </svg>
-      </span>
-
-      <span class="pill-body">
-        <span class="pill-wave" data-body="wave" data-pill-wave aria-hidden="true"></span>
-        <span class="pill-shimmer" data-body="shimmer" aria-hidden="true">
-          <span class="pill-shimmer-band"></span>
-        </span>
-        <span class="pill-text" data-body="text" data-pill-text aria-hidden="true"></span>
-      </span>
+      <span class="pill-dot" data-glyph="dot" aria-hidden="true"></span>
+      <span class="pill-load" data-glyph="load" aria-hidden="true"><i></i><i></i><i></i></span>
+      <svg class="pill-icon" data-glyph="check" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2" stroke-linecap="round"
+           stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="m5 13 4 4 10-10"/>
+      </svg>
+      <svg class="pill-icon" data-glyph="alert" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2" stroke-linecap="round"
+           stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M12 4 2 20h20L12 4Z"/><path d="M12 10v5"/><path d="M12 18h.01"/>
+      </svg>
+      <span class="pill-wave" data-body="wave" data-pill-wave aria-hidden="true"></span>
+      <span class="pill-text" data-body="text" data-pill-text aria-hidden="true"></span>
+      <span class="pill-time" data-body="time" data-pill-time aria-hidden="true"></span>
 
       <span class="visually-hidden" role="status" aria-live="polite" data-pill-announce></span>
     </div>
@@ -359,18 +349,6 @@
     });
   });
 
-  /* The pill takes the app's theme, not the theme of whatever it happens to be
-     floating over — so the pinned backdrops must not leak into it. */
-  function pinPillTheme() {
-    var mode = document.documentElement.getAttribute('data-theme');
-    if (!mode) {
-      mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    }
-    document.querySelectorAll('[data-pill-stage]').forEach(function (stage) {
-      stage.setAttribute('data-theme', mode);
-    });
-  }
-
   document.querySelectorAll('[data-theme-set]').forEach(function (button) {
     button.addEventListener('click', function () {
       var next = button.getAttribute('data-theme-set');
@@ -381,12 +359,9 @@
 
       if (next === 'system') document.documentElement.removeAttribute('data-theme');
       else document.documentElement.setAttribute('data-theme', next);
-      pinPillTheme();
       syncButtons();
     });
   });
-
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', pinPillTheme);
 
   /* ---------------------------------------------------------------------
      Readout. `loop` is the one that matters: it is the gate G4 rule made
@@ -431,7 +406,6 @@
      page cycles.
      --------------------------------------------------------------------- */
 
-  pinPillTheme();
   startFeed();
 
   var pinned = query.get('state');

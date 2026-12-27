@@ -14,7 +14,6 @@ const DEFAULT_CONFIG = Object.freeze({
   asr: Object.freeze({
     languages: Object.freeze(['en', 'de', 'el']),
     unloadAfterMinutes: 15,
-    hotwords: true,
   }),
   llm: Object.freeze({
     provider: 'deepseek',
