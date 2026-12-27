@@ -1,157 +1,58 @@
 name: rust-test
 
-# Builds the small Rust test in rust-test/ and compares it with a normal
-# Flowstate installer on the same machine. Publishes nothing.
-
 on:
   push:
     branches: [claude/project-thread-a3thl4]
-    paths: ['rust-test/**', '.github/workflows/rust-test.yml']
+    paths: ['.github/workflows/rust-test.yml']
 
 permissions:
   contents: read
-  actions: read
-
-concurrency:
-  group: rust-test-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: windows-latest
-    timeout-minutes: 40
-    defaults:
-      run:
-        working-directory: rust-test
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with:
-          path: rust-test/target
-          key: rust-debug-${{ hashFiles('rust-test/Cargo.lock') }}
-      - run: cargo test --locked
-
-  build:
+  update:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
-      # The test installer with pull requests 2, 3 and 4.
-      FLOWSTATE_RUN: '52023744759'
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - uses: actions/cache@v4
         with:
           path: rust-test/target
           key: rust-release-${{ hashFiles('rust-test/Cargo.lock') }}
-
-      - name: Build the installer
-        working-directory: rust-test
-        run: npx --yes @tauri-apps/cli@2 build -- --locked
-
-      - name: Install it
+      - name: Build
         shell: pwsh
         run: |
-          $installer = Get-Item 'rust-test/target/release/bundle/nsis/*-setup.exe'
-          Copy-Item $installer 'Flowstate-Rust-Test-Setup.exe'
-          Write-Host ('Installer: {0:N1} MB' -f ((Get-Item 'Flowstate-Rust-Test-Setup.exe').Length / 1MB))
-          Start-Process ./Flowstate-Rust-Test-Setup.exe -ArgumentList '/S' -Wait
-          $exe = Join-Path $env:LOCALAPPDATA 'Flowstate Rust Test\flowstate-rust-test.exe'
-          if (-not (Test-Path $exe)) { throw 'The test app was not installed.' }
-          "RUST_EXE=$exe" | Out-File $env:GITHUB_ENV -Append
-
-      - name: Keep the installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: rust-test-installer
-          path: Flowstate-Rust-Test-Setup.exe
-          retention-days: 14
-
-      - name: Download the speech model with the app
+          cd rust-test
+          npx --yes @tauri-apps/cli@2 build --no-bundle -- --locked
+          cd ..
+          New-Item -ItemType Directory app | Out-Null
+          Copy-Item rust-test/target/release/flowstate-rust-test.exe app/Flowstate.exe
+          npx --yes electron-builder@26.15.3 --win nsis --x64 --prepackaged app --publish never -c.electronVersion=43.2.0 -c.nsis.packElevateHelper=false -c.extraMetadata.version=0.3.0
+          Get-ChildItem release
+      - name: Update an installed 0.2.0
         shell: pwsh
         run: |
-          $app = Start-Process $env:RUST_EXE -ArgumentList '--download-model' -Wait -PassThru
-          if ($app.ExitCode -ne 0) { throw 'The model download failed.' }
-
-      - name: Recognise a spoken sentence
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Speech
-          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 16000, Sixteen, Mono
-          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
-          $voice.SetOutputToWaveFile("$env:RUNNER_TEMP\spoken.wav", $format)
-          $voice.Speak('Please send me the report before the meeting on Friday.')
-          $voice.Dispose()
-          $app = Start-Process $env:RUST_EXE -ArgumentList '--transcribe', "$env:RUNNER_TEMP\spoken.wav", '--out', "$env:RUNNER_TEMP\transcript.json" -Wait -PassThru
-          Get-Content "$env:RUNNER_TEMP\transcript.json"
-          if ($app.ExitCode -ne 0) { throw 'Recognition failed.' }
-          if ((Get-Content "$env:RUNNER_TEMP\transcript.json" -Raw) -notmatch 'report.*meeting') { throw 'The words are wrong.' }
-
-      - name: Dictate into a text box
-        shell: powershell
-        run: ./rust-test/ci/dictate.ps1 -Exe $env:RUST_EXE -Wav "$env:RUNNER_TEMP\spoken.wav" -Expect 'report.*meeting' -Shots "$env:RUNNER_TEMP\shots"
-
-      - name: Compare with Flowstate
-        timeout-minutes: 12
-        shell: pwsh
-        run: |
-          gh run download $env:FLOWSTATE_RUN -n flowstate-windows-installer -D "$env:RUNNER_TEMP\flowstate"
-          $installer = "$env:RUNNER_TEMP\flowstate\Flowstate-Setup.exe"
-          Write-Host ('Flowstate installer: {0:N1} MB' -f ((Get-Item $installer).Length / 1MB))
-          $dir = "$env:RUNNER_TEMP\flowstate-app"
-          Start-Process $installer -ArgumentList '/S', "/D=$dir" -Wait
-          Start-Sleep 5
-          Get-Process Flowstate -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" } | Stop-Process -Force
+          gh release download v0.2.0 -p Flowstate-Setup.exe -D old
+          Start-Process old/Flowstate-Setup.exe -ArgumentList '/S'
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\flowstate'
+          for ($i = 0; $i -lt 60 -and -not (Get-Process Flowstate -ErrorAction SilentlyContinue); $i++) { Start-Sleep 2 }
+          Start-Sleep 8
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Select-Object DisplayName, DisplayVersion, UninstallString | Format-List
+          $dir = Split-Path (Get-Process Flowstate | Select-Object -First 1).Path
+          Write-Host "Installed in $dir"
+          Get-Process Flowstate | Stop-Process -Force
           Start-Sleep 2
-
-          # A finished setup and the speech model, so both apps do the same work.
-          $env:FLOWSTATE_DATA_DIR = "$env:RUNNER_TEMP\flowstate-data"
-          New-Item -ItemType Directory -Force "$env:FLOWSTATE_DATA_DIR\flowstate", "$env:LOCALAPPDATA\flowstate\models" | Out-Null
-          '{"version":2,"onboarding":{"completed":true}}' | Set-Content "$env:FLOWSTATE_DATA_DIR\flowstate\config.json"
-          $name = 'cohere-transcribe-2.0-nano-int8'
-          $target = "$env:LOCALAPPDATA\flowstate\models"
-          Copy-Item "$env:LOCALAPPDATA\com.sumayer.flowstate.rusttest\models\$name" $target -Recurse
-          $files = @{}
-          Get-ChildItem "$target\$name" -File | ForEach-Object { $files[$_.Name] = (Get-FileHash $_.FullName).Hash.ToLower() }
-          @{ version = 2; modelName = $name; files = $files } | ConvertTo-Json | Set-Content "$target\.flowstate-model.json"
-
-          # Not -Wait: that also waits for the two apps it leaves running.
-          $compare = Start-Process $env:RUST_EXE -ArgumentList '--compare', '--flowstate', "`"$dir\Flowstate.exe`"" -PassThru
-          if (-not $compare.WaitForExit(360000)) { throw 'The comparison took too long.' }
-          $report = "$env:LOCALAPPDATA\com.sumayer.flowstate.rusttest\compare.json"
-          Get-Content $report
-          if ((Get-Content $report -Raw | ConvertFrom-Json).error) { throw 'The comparison did not finish.' }
-
-      - name: Look at the result
-        if: always()
-        shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Start-Sleep 5
-          $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $image = New-Object Drawing.Bitmap $area.Width, $area.Height
-          [Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
-          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\shots" | Out-Null
-          $image.Save("$env:RUNNER_TEMP\shots\result.png")
-
-      - name: Keep the screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rust-test-screenshots
-          path: ${{ runner.temp }}\shots
-          retention-days: 14
-
-      # For cloud sessions, which can read the log but not download artifacts.
-      - name: Print small copies of the screenshots
-        if: always()
-        shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          Get-ChildItem "$env:RUNNER_TEMP\shots\*.png" | ForEach-Object {
-            $image = [Drawing.Image]::FromFile($_.FullName)
-            $small = New-Object Drawing.Bitmap $image, 1024, ([int]($image.Height * 1024 / $image.Width))
-            $memory = New-Object IO.MemoryStream
-            $small.Save($memory, [Drawing.Imaging.ImageFormat]::Jpeg)
-            Write-Host "SHOT $($_.BaseName) $([Convert]::ToBase64String($memory.ToArray()))"
-          }
+          $config = "$env:APPDATA\flowstate\config.json"
+          Get-Content $config
+          $cert = New-SelfSignedCertificate -DnsName localhost -CertStoreLocation Cert:\CurrentUser\My
+          Export-PfxCertificate -Cert $cert -FilePath "$env:RUNNER_TEMP\test.pfx" -Password (ConvertTo-SecureString test -AsPlainText -Force) | Out-Null
+          node scripts/update-test.mjs --dir $dir --installer release/Flowstate-Setup.exe --version 0.3.0 --pfx "$env:RUNNER_TEMP\test.pfx"
+          if ($LASTEXITCODE -ne 0) { throw 'The update did not work.' }
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Select-Object DisplayName, DisplayVersion, UninstallString | Format-List
+          Get-Process Flowstate | Select-Object Id, Path
+          Get-ChildItem "$env:APPDATA\flowstate", "$env:USERPROFILE\Desktop", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" | Select-Object FullName
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
